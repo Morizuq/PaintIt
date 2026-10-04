@@ -1,0 +1,7 @@
+name: paintit
+state_management: riverpod
+router: go_router
+preset: default
+modules:
+  - routing
+  - theme

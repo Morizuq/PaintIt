@@ -1,0 +1,642 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'package:paintit/features/canvas_engine/application/canvas_controller.dart';
+import 'package:paintit/features/canvas_engine/application/dart_code_generator.dart';
+import 'package:paintit/features/canvas_engine/domain/models/canvas_object.dart';
+import 'syntax_highlighter.dart';
+
+/// Modal sheet presenting generated Flutter CustomPainter code inside a modern IDE editor UI.
+class CodegenModal extends ConsumerStatefulWidget {
+  const CodegenModal({super.key});
+
+  static Future<void> show(BuildContext context) {
+    return showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (context) => const CodegenModal(),
+    );
+  }
+
+  @override
+  ConsumerState<CodegenModal> createState() => _CodegenModalState();
+}
+
+class _CodegenModalState extends ConsumerState<CodegenModal> {
+  bool _copied = false;
+  double _fontSize = 12.5;
+
+  late final TextEditingController _classNameController;
+  VectorExportFormat _exportFormat = VectorExportFormat.fullWidget;
+  String _selectedScope = 'all'; // 'all', 'selected', or object ID
+  bool _userEditedName = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final scene = ref.read(canvasControllerProvider).scene;
+    String defaultName = 'PaintItSceneWidget';
+
+    if (scene.selectedIds.isNotEmpty) {
+      _selectedScope = 'selected';
+      final firstObj = scene.selectedObject;
+      if (firstObj != null) {
+        defaultName = DartCodeGenerator.sanitizeClassName(firstObj.id);
+      }
+    } else {
+      _selectedScope = 'all';
+      defaultName = 'PaintItSceneWidget';
+    }
+
+    _classNameController = TextEditingController(text: defaultName);
+  }
+
+  @override
+  void dispose() {
+    _classNameController.dispose();
+    super.dispose();
+  }
+
+  String _toSnakeCase(String text) {
+    if (text.isEmpty) return 'custom_painter';
+    return text
+        .replaceAllMapped(
+          RegExp(r'([A-Z])'),
+          (match) => '_${match.group(1)!.toLowerCase()}',
+        )
+        .replaceFirst(RegExp(r'^_'), '')
+        .replaceAll(RegExp(r'_+'), '_');
+  }
+
+  List<CanvasObject> _resolveTargetObjects(
+    List<CanvasObject> allObjects,
+    Set<String> selectedIds,
+  ) {
+    if (_selectedScope == 'all') {
+      return allObjects;
+    } else if (_selectedScope == 'selected') {
+      final selected = allObjects
+          .where((o) => selectedIds.contains(o.id))
+          .toList();
+      return selected.isNotEmpty ? selected : allObjects;
+    } else {
+      final match = allObjects.where((o) => o.id == _selectedScope).toList();
+      return match.isNotEmpty ? match : allObjects;
+    }
+  }
+
+  String _validateScopeValue(
+    List<CanvasObject> allObjects,
+    Set<String> selectedIds,
+  ) {
+    if (_selectedScope == 'all') return 'all';
+    if (_selectedScope == 'selected') {
+      return selectedIds.isNotEmpty ? 'selected' : 'all';
+    }
+    final exists = allObjects.any((o) => o.id == _selectedScope);
+    return exists ? _selectedScope : 'all';
+  }
+
+  Widget _buildFormatChip(
+    String label,
+    VectorExportFormat format,
+    Color accent,
+    bool isDark,
+  ) {
+    final bool active = _exportFormat == format;
+    return GestureDetector(
+      onTap: () => setState(() => _exportFormat = format),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        decoration: BoxDecoration(
+          color: active ? accent : Colors.transparent,
+          borderRadius: BorderRadius.circular(6),
+          border: Border.all(
+            color: active ? accent : (isDark ? Colors.white12 : Colors.black12),
+          ),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: 11,
+            fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+            color: active
+                ? const Color(0xFF0B0C0F)
+                : (isDark ? Colors.white70 : Colors.black87),
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scene = ref.watch(canvasControllerProvider.select((s) => s.scene));
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+
+    final targetObjects = _resolveTargetObjects(
+      scene.objects,
+      scene.selectedIds,
+    );
+    final rawName = _classNameController.text.trim();
+    final className = rawName.isNotEmpty
+        ? DartCodeGenerator.sanitizeClassName(rawName)
+        : (targetObjects.length == 1
+              ? DartCodeGenerator.sanitizeClassName(targetObjects.first.id)
+              : 'PaintItSceneWidget');
+
+    final dartCode = DartCodeGenerator.generateFullWidget(
+      scene,
+      customClassName: className,
+      targetObjects: targetObjects,
+      format: _exportFormat,
+    );
+
+    final lines = dartCode.split('\n');
+    final tabFileName = '${_toSnakeCase(className)}.dart';
+
+    final Color editorBg = isDark
+        ? const Color(0xFF0D1117)
+        : const Color(0xFFF6F8FA);
+    final Color gutterBg = isDark
+        ? const Color(0xFF161B22)
+        : const Color(0xFFEAEEF2);
+    final Color borderColor = isDark
+        ? const Color(0xFF30363D)
+        : const Color(0xFFD0D7DE);
+    final Color lineNumberColor = isDark
+        ? const Color(0xFF484F58)
+        : const Color(0xFF8C959F);
+    final Color accent = const Color(0xFFB9FF66);
+
+    return Container(
+      height: MediaQuery.of(context).size.height * 0.90,
+      decoration: BoxDecoration(
+        color: isDark ? const Color(0xFF161B22) : Colors.white,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+        border: Border.all(color: borderColor),
+        boxShadow: const [
+          BoxShadow(
+            color: Colors.black26,
+            blurRadius: 24,
+            offset: Offset(0, -4),
+          ),
+        ],
+      ),
+      child: Column(
+        children: [
+          // Drag handle
+          Container(
+            width: 36,
+            height: 4,
+            margin: const EdgeInsets.only(top: 10, bottom: 6),
+            decoration: BoxDecoration(
+              color: Colors.grey.withValues(alpha: 0.3),
+              borderRadius: BorderRadius.circular(2),
+            ),
+          ),
+
+          // Window Titlebar / Actions
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  // IDE Tab indicator
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 6,
+                    ),
+                    decoration: BoxDecoration(
+                      color: editorBg,
+                      borderRadius: const BorderRadius.vertical(
+                        top: Radius.circular(8),
+                      ),
+                      border: Border.all(color: borderColor),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(
+                          Icons.flutter_dash,
+                          size: 14,
+                          color: Color(0xFF02569B),
+                        ),
+                        const SizedBox(width: 8),
+                        Text(
+                          tabFileName,
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            fontFamily: 'monospace',
+                            color: isDark
+                                ? const Color(0xFFC9D1D9)
+                                : const Color(0xFF24292F),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 16),
+
+                  // Font size adjustments
+                  IconButton(
+                    tooltip: 'Decrease font size',
+                    icon: const Icon(Icons.remove_rounded, size: 16),
+                    onPressed: () {
+                      if (_fontSize > 10.0) {
+                        setState(() => _fontSize -= 1.0);
+                      }
+                    },
+                  ),
+                  Text(
+                    '${_fontSize.toInt()}pt',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontFamily: 'monospace',
+                      color: lineNumberColor,
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Increase font size',
+                    icon: const Icon(Icons.add_rounded, size: 16),
+                    onPressed: () {
+                      if (_fontSize < 20.0) {
+                        setState(() => _fontSize += 1.0);
+                      }
+                    },
+                  ),
+                  const SizedBox(width: 8),
+
+                  // Copy button
+                  ElevatedButton.icon(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: accent,
+                      foregroundColor: const Color(0xFF0B0C0F),
+                      elevation: 0,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 8,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                    ),
+                    icon: Icon(
+                      _copied ? Icons.check_circle : Icons.copy_rounded,
+                      size: 14,
+                    ),
+                    label: Text(
+                      _copied ? 'Copied to Clipboard!' : 'Copy Dart Code',
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 11.5,
+                      ),
+                    ),
+                    onPressed: () async {
+                      await Clipboard.setData(ClipboardData(text: dartCode));
+                      setState(() => _copied = true);
+                      await Future.delayed(const Duration(seconds: 2));
+                      if (mounted) {
+                        setState(() => _copied = false);
+                      }
+                    },
+                  ),
+                ],
+              ),
+            ),
+          ),
+
+          // Dedicated Export Options & Scoping Toolbar
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            margin: const EdgeInsets.only(bottom: 4),
+            decoration: BoxDecoration(
+              color: editorBg.withValues(alpha: 0.5),
+              border: Border(
+                top: BorderSide(color: borderColor.withValues(alpha: 0.5)),
+                bottom: BorderSide(color: borderColor),
+              ),
+            ),
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  // Vector Class / Widget Name input (Unclipped modern bar)
+                  Container(
+                    height: 38,
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    decoration: BoxDecoration(
+                      color: isDark
+                          ? const Color(0xFF0D1117)
+                          : const Color(0xFFFFFFFF),
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: borderColor),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.edit_note_rounded,
+                          size: 16,
+                          color: isDark ? Colors.white60 : Colors.black54,
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          'Class:',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                            color: isDark ? Colors.white70 : Colors.black87,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        SizedBox(
+                          width: 170,
+                          child: TextField(
+                            controller: _classNameController,
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontFamily: 'monospace',
+                              fontWeight: FontWeight.w600,
+                              color: isDark
+                                  ? const Color(0xFFC9D1D9)
+                                  : const Color(0xFF24292F),
+                            ),
+                            decoration: InputDecoration(
+                              isDense: true,
+                              contentPadding: const EdgeInsets.symmetric(
+                                vertical: 8,
+                              ),
+                              hintText: 'e.g. PaintItWidget',
+                              hintStyle: TextStyle(
+                                fontSize: 11.5,
+                                fontFamily: 'monospace',
+                                color: isDark ? Colors.white30 : Colors.black26,
+                              ),
+                              border: InputBorder.none,
+                            ),
+                            onChanged: (_) {
+                              _userEditedName = true;
+                              setState(() {});
+                            },
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+
+                  // Scope selector: All Scene vs Selected vs Individual Object
+                  Container(
+                    height: 38,
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    decoration: BoxDecoration(
+                      color: isDark
+                          ? const Color(0xFF0D1117)
+                          : const Color(0xFFFFFFFF),
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: borderColor),
+                    ),
+                    child: DropdownButtonHideUnderline(
+                      child: DropdownButton<String>(
+                        value: _validateScopeValue(
+                          scene.objects,
+                          scene.selectedIds,
+                        ),
+                        icon: const Icon(
+                          Icons.arrow_drop_down_rounded,
+                          size: 18,
+                        ),
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                          color: isDark ? Colors.white70 : Colors.black87,
+                        ),
+                        dropdownColor: isDark
+                            ? const Color(0xFF161B22)
+                            : Colors.white,
+                        items: [
+                          DropdownMenuItem(
+                            value: 'all',
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(Icons.select_all_rounded, size: 14),
+                                const SizedBox(width: 6),
+                                Text('All Objects (${scene.objects.length})'),
+                              ],
+                            ),
+                          ),
+                          if (scene.selectedIds.isNotEmpty)
+                            DropdownMenuItem(
+                              value: 'selected',
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const Icon(
+                                    Icons.check_box_outlined,
+                                    size: 14,
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Text(
+                                    'Selected (${scene.selectedIds.length})',
+                                  ),
+                                ],
+                              ),
+                            ),
+                          for (final obj in scene.objects)
+                            DropdownMenuItem(
+                              value: obj.id,
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const Icon(Icons.category_outlined, size: 14),
+                                  const SizedBox(width: 6),
+                                  Text(
+                                    '${obj.id} (${obj.runtimeType.toString().replaceAll("Object", "")})',
+                                  ),
+                                ],
+                              ),
+                            ),
+                        ],
+                        onChanged: (newScope) {
+                          if (newScope == null) return;
+                          setState(() {
+                            _selectedScope = newScope;
+                            if (!_userEditedName) {
+                              if (newScope == 'all') {
+                                _classNameController.text =
+                                    'PaintItSceneWidget';
+                              } else if (newScope == 'selected') {
+                                final first = scene.objects.firstWhere(
+                                  (o) => scene.selectedIds.contains(o.id),
+                                  orElse: () => scene.objects.first,
+                                );
+                                _classNameController.text =
+                                    DartCodeGenerator.sanitizeClassName(
+                                      first.id,
+                                    );
+                              } else {
+                                _classNameController.text =
+                                    DartCodeGenerator.sanitizeClassName(
+                                      newScope,
+                                    );
+                              }
+                            }
+                          });
+                        },
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 14),
+
+                  // Format selector chips
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      _buildFormatChip(
+                        'Full Widget',
+                        VectorExportFormat.fullWidget,
+                        accent,
+                        isDark,
+                      ),
+                      const SizedBox(width: 4),
+                      _buildFormatChip(
+                        'CustomPainter',
+                        VectorExportFormat.customPainter,
+                        accent,
+                        isDark,
+                      ),
+                      const SizedBox(width: 4),
+                      _buildFormatChip(
+                        'Raw Paint',
+                        VectorExportFormat.rawSnippet,
+                        accent,
+                        isDark,
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+
+          // Scope Context / Explanation Banner
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4.5),
+            color: accent.withValues(alpha: 0.08),
+            child: Row(
+              children: [
+                Icon(
+                  _selectedScope == 'all'
+                      ? Icons.auto_awesome_mosaic_outlined
+                      : (_selectedScope == 'selected'
+                            ? Icons.checklist_rtl_rounded
+                            : Icons.filter_center_focus_rounded),
+                  size: 13,
+                  color: isDark ? accent : const Color(0xFF1E8E3E),
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    _selectedScope == 'all'
+                        ? 'Composite Scene: Combining all ${scene.objects.length} canvas objects into one unified Flutter widget.'
+                        : (_selectedScope == 'selected'
+                              ? 'Selection Scope: Bundling ${scene.selectedIds.length} selected objects with a shared viewBox.'
+                              : 'Single Vector Isolation: Exporting only "$_selectedScope" with its own auto-scaling viewBox.'),
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w500,
+                      color: isDark ? Colors.white70 : Colors.black87,
+                    ),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
+            ),
+          ),
+
+          // Code Editor Area with Line Number Gutter
+          Expanded(
+            child: Container(
+              margin: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+              decoration: BoxDecoration(
+                color: editorBg,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: borderColor),
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: SingleChildScrollView(
+                scrollDirection: Axis.vertical,
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      // Gutter (Line numbers)
+                      Container(
+                        color: gutterBg,
+                        padding: const EdgeInsets.symmetric(
+                          vertical: 12,
+                          horizontal: 10,
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
+                            for (int i = 1; i <= lines.length; i++)
+                              Text(
+                                '$i',
+                                style: TextStyle(
+                                  fontFamily: 'monospace',
+                                  fontSize: _fontSize,
+                                  height: 1.5,
+                                  color: lineNumberColor,
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+
+                      // Code content with syntax tokens
+                      Padding(
+                        padding: const EdgeInsets.symmetric(
+                          vertical: 12,
+                          horizontal: 14,
+                        ),
+                        child: SelectableText.rich(
+                          TextSpan(
+                            children: [
+                              for (int i = 0; i < lines.length; i++) ...[
+                                ...DartSyntaxHighlighter.highlightLine(
+                                  lines[i],
+                                  isDark: isDark,
+                                ),
+                                if (i < lines.length - 1)
+                                  const TextSpan(text: '\n'),
+                              ],
+                            ],
+                            style: TextStyle(
+                              fontFamily: 'monospace',
+                              fontSize: _fontSize,
+                              height: 1.5,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

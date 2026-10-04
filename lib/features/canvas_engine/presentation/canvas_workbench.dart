@@ -1,0 +1,409 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'package:paintit/features/canvas_engine/application/canvas_controller.dart';
+import 'package:paintit/features/canvas_engine/application/tool_controller.dart';
+import 'package:paintit/features/canvas_engine/domain/models/canvas_viewport.dart';
+import 'package:paintit/features/canvas_engine/domain/tools/arc_tool.dart';
+import 'package:paintit/features/canvas_engine/domain/tools/circle_tool.dart';
+import 'package:paintit/features/canvas_engine/domain/tools/hand_tool.dart';
+import 'package:paintit/features/canvas_engine/domain/tools/line_tool.dart';
+import 'package:paintit/features/canvas_engine/domain/tools/polygon_tool.dart';
+import 'package:paintit/features/canvas_engine/domain/tools/rectangle_tool.dart';
+import 'package:paintit/features/canvas_engine/domain/tools/select_tool.dart';
+import 'package:paintit/features/canvas_engine/presentation/gesture_surface.dart';
+import 'package:paintit/features/canvas_engine/presentation/painters/grid_painter.dart';
+import 'package:paintit/features/canvas_engine/presentation/painters/overlay_painter.dart';
+import 'package:paintit/features/canvas_engine/presentation/painters/reference_image_painter.dart';
+import 'package:paintit/features/canvas_engine/presentation/painters/scene_painter.dart';
+import 'package:paintit/features/canvas_engine/presentation/widgets/canvas_minimap.dart';
+import 'package:paintit/features/canvas_engine/presentation/widgets/canvas_toolbar.dart';
+import 'package:paintit/features/canvas_engine/presentation/widgets/inspector_panel.dart';
+import 'package:paintit/features/canvas_engine/presentation/widgets/offscreen_beacon_overlay.dart';
+
+/// The central workspace assembling isolated multi-layered CustomPainters,
+/// gesture surfaces, floating tools, offscreen beacon indicators, and HUD readouts.
+class CanvasWorkbench extends ConsumerStatefulWidget {
+  const CanvasWorkbench({super.key});
+
+  @override
+  ConsumerState<CanvasWorkbench> createState() => _CanvasWorkbenchState();
+}
+
+class _CanvasWorkbenchState extends ConsumerState<CanvasWorkbench> {
+  final FocusNode _focusNode = FocusNode();
+  bool _isInspectorCollapsed = false;
+
+  @override
+  void dispose() {
+    _focusNode.dispose();
+    super.dispose();
+  }
+
+  KeyEventResult _handleWorkbenchKey(KeyEvent event, Size screenSize) {
+    if (event is! KeyDownEvent) return KeyEventResult.ignored;
+
+    final focusedWidget = FocusManager.instance.primaryFocus?.context?.widget;
+    if (focusedWidget is EditableText) {
+      return KeyEventResult.ignored;
+    }
+
+    final bool isMeta = HardwareKeyboard.instance.isMetaPressed;
+    final bool isControl = HardwareKeyboard.instance.isControlPressed;
+    final bool isShift = HardwareKeyboard.instance.isShiftPressed;
+
+    final canvasController = ref.read(canvasControllerProvider.notifier);
+    final toolController = ref.read(toolControllerProvider.notifier);
+
+    // Zoom to Fit All: 'F' or Shift+1
+    if ((event.logicalKey == LogicalKeyboardKey.keyF &&
+            !isMeta &&
+            !isControl) ||
+        (isShift && event.logicalKey == LogicalKeyboardKey.digit1)) {
+      canvasController.zoomToFitAll(screenSize);
+      return KeyEventResult.handled;
+    }
+
+    // Zoom to Selection: Shift+2
+    if (isShift && event.logicalKey == LogicalKeyboardKey.digit2) {
+      canvasController.zoomToSelection(screenSize);
+      return KeyEventResult.handled;
+    }
+
+    // Tools
+    if (!isMeta && !isControl && !isShift) {
+      if (event.logicalKey == LogicalKeyboardKey.keyV) {
+        toolController.setTool(SelectTool());
+        return KeyEventResult.handled;
+      }
+      if (event.logicalKey == LogicalKeyboardKey.keyH) {
+        toolController.setTool(HandTool());
+        return KeyEventResult.handled;
+      }
+      if (event.logicalKey == LogicalKeyboardKey.keyR) {
+        toolController.setTool(RectangleTool());
+        return KeyEventResult.handled;
+      }
+      if (event.logicalKey == LogicalKeyboardKey.keyC) {
+        toolController.setTool(CircleTool());
+        return KeyEventResult.handled;
+      }
+      if (event.logicalKey == LogicalKeyboardKey.keyL) {
+        toolController.setTool(LineTool());
+        return KeyEventResult.handled;
+      }
+      if (event.logicalKey == LogicalKeyboardKey.keyA) {
+        toolController.setTool(ArcTool());
+        return KeyEventResult.handled;
+      }
+      if (event.logicalKey == LogicalKeyboardKey.keyP) {
+        toolController.setTool(PolygonTool());
+        return KeyEventResult.handled;
+      }
+      if (event.logicalKey == LogicalKeyboardKey.delete ||
+          event.logicalKey == LogicalKeyboardKey.backspace) {
+        canvasController.deleteSelected();
+        return KeyEventResult.handled;
+      }
+    }
+
+    // Reset Zoom to 100%: Cmd/Ctrl + 0
+    if ((isMeta || isControl) &&
+        event.logicalKey == LogicalKeyboardKey.digit0) {
+      canvasController.updateViewport(
+        const CanvasViewport(position: Offset.zero, zoomScale: 1.0),
+      );
+      return KeyEventResult.handled;
+    }
+
+    return KeyEventResult.ignored;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final engineState = ref.watch(canvasControllerProvider);
+    final scene = engineState.scene;
+    final viewport = scene.viewport;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+
+    final Color backgroundColor = isDark
+        ? const Color(0xFF0B0C0F)
+        : const Color(0xFFF7F8FA);
+    final Color gridColor = isDark
+        ? const Color(0x1F808080)
+        : const Color(0x1F000000);
+    final Color axisColor = isDark
+        ? const Color(0x59808080)
+        : const Color(0x59000000);
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final Size screenSize = Size(
+          constraints.maxWidth,
+          constraints.maxHeight,
+        );
+
+        final bool isMobile = constraints.maxWidth < 768;
+
+        return Focus(
+          focusNode: _focusNode,
+          autofocus: true,
+          onKeyEvent: (node, event) => _handleWorkbenchKey(event, screenSize),
+          child: Scaffold(
+            backgroundColor: backgroundColor,
+            body: Stack(
+              children: [
+                // Layer 1: Infinite Background Grid (RepaintBoundary cached)
+                Positioned.fill(
+                  child: RepaintBoundary(
+                    child: CustomPaint(
+                      painter: GridPainter(
+                        viewport: viewport,
+                        gridColor: gridColor,
+                        axisColor: axisColor,
+                      ),
+                    ),
+                  ),
+                ),
+
+                // Layer 1.5: Reference Lightbox Backdrop (Underlay for manual tracing)
+                if (engineState.referenceImage != null)
+                  Positioned.fill(
+                    child: CustomPaint(
+                      painter: ReferenceImagePainter(
+                        referenceImage: engineState.referenceImage,
+                        viewport: viewport,
+                      ),
+                    ),
+                  ),
+
+                // Layer 2: Persistent Scene Geometry (RepaintBoundary cached)
+                Positioned.fill(
+                  child: RepaintBoundary(
+                    child: CustomPaint(
+                      painter: ScenePainter(
+                        scene: scene,
+                        hiddenObjectIds: engineState.draftObject != null
+                            ? {engineState.draftObject!.id}
+                            : const {},
+                      ),
+                    ),
+                  ),
+                ),
+
+                // Layer 3: High-frequency Transient Overlays (Selection & Draft Previews)
+                Positioned.fill(
+                  child: RepaintBoundary(
+                    child: CustomPaint(
+                      painter: OverlayPainter(
+                        scene: scene,
+                        draftObject: engineState.draftObject,
+                      ),
+                    ),
+                  ),
+                ),
+
+                // Layer 4: Transparent Pointer & Gesture Normalization Surface
+                const Positioned.fill(child: GestureSurface()),
+
+                // Layer 5: Offscreen Object Beacon Radar (points to objects outside viewport)
+                const Positioned.fill(child: OffscreenBeaconOverlay()),
+
+                // Responsive Tool Rail / Toolbar
+                if (isMobile)
+                  // Mobile / Narrow: Vertical Left Tool Rail
+                  Positioned(
+                    top: 16,
+                    left: 16,
+                    bottom: 72,
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: ScrollConfiguration(
+                        behavior: ScrollConfiguration.of(
+                          context,
+                        ).copyWith(scrollbars: false),
+                        child: const SingleChildScrollView(
+                          scrollDirection: Axis.vertical,
+                          child: CanvasToolbar(orientation: Axis.vertical),
+                        ),
+                      ),
+                    ),
+                  )
+                else
+                  // Desktop / Tablet: Horizontal Top Toolbar
+                  Positioned(
+                    top: 16,
+                    left: 16,
+                    right: _isInspectorCollapsed ? 60 : 296,
+                    child: Align(
+                      alignment: Alignment.topCenter,
+                      child: ScrollConfiguration(
+                        behavior: ScrollConfiguration.of(
+                          context,
+                        ).copyWith(scrollbars: false),
+                        child: const SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          child: CanvasToolbar(orientation: Axis.horizontal),
+                        ),
+                      ),
+                    ),
+                  ),
+
+                // Floating Right Inspector Panel (collapsible)
+                Positioned(
+                  top: 16,
+                  right: 16,
+                  child: InspectorPanel(
+                    isCollapsed: _isInspectorCollapsed,
+                    onToggleCollapse: () {
+                      setState(() {
+                        _isInspectorCollapsed = !_isInspectorCollapsed;
+                      });
+                    },
+                  ),
+                ),
+
+                // Floating Bottom Right: Interactive Mini-Map Navigator
+                Positioned(
+                  bottom: 20,
+                  right: 20,
+                  child: CanvasMinimap(screenSize: screenSize),
+                ),
+
+                // Bottom Left: Viewport & Geometry Status HUD
+                Positioned(
+                  bottom: 20,
+                  left: 20,
+                  child: _StatusHud(
+                    zoomScale: viewport.zoomScale,
+                    objectCount: scene.objects.length,
+                    selectedCount: scene.selectedIds.length,
+                    onFitAll: () {
+                      ref
+                          .read(canvasControllerProvider.notifier)
+                          .zoomToFitAll(screenSize);
+                    },
+                    onFitSelection: () {
+                      ref
+                          .read(canvasControllerProvider.notifier)
+                          .zoomToSelection(screenSize);
+                    },
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _StatusHud extends StatelessWidget {
+  final double zoomScale;
+  final int objectCount;
+  final int selectedCount;
+  final VoidCallback onFitAll;
+  final VoidCallback onFitSelection;
+
+  const _StatusHud({
+    required this.zoomScale,
+    required this.objectCount,
+    required this.selectedCount,
+    required this.onFitAll,
+    required this.onFitSelection,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final int zoomPercent = (zoomScale * 100).round();
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+      decoration: BoxDecoration(
+        color: isDark ? const Color(0xCC171920) : const Color(0xCCFFFFFF),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(
+          color: isDark ? const Color(0xFF282C35) : const Color(0xFFE2E4E8),
+        ),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            '$zoomPercent%',
+            style: const TextStyle(
+              fontSize: 12,
+              fontFamily: 'monospace',
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          const SizedBox(width: 8),
+          Tooltip(
+            message: 'Fit All to Screen (F)',
+            child: InkWell(
+              borderRadius: BorderRadius.circular(4),
+              onTap: onFitAll,
+              child: const Padding(
+                padding: EdgeInsets.all(2),
+                child: Icon(Icons.fit_screen_rounded, size: 14),
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Container(
+            width: 1,
+            height: 14,
+            color: isDark ? const Color(0xFF282C35) : const Color(0xFFE2E4E8),
+          ),
+          const SizedBox(width: 10),
+          Text(
+            '$objectCount ${objectCount == 1 ? "object" : "objects"}',
+            style: const TextStyle(fontSize: 12, color: Colors.grey),
+          ),
+          if (selectedCount > 0) ...[
+            const SizedBox(width: 8),
+            Tooltip(
+              message: 'Focus Selected (Shift+2)',
+              child: InkWell(
+                borderRadius: BorderRadius.circular(6),
+                onTap: onFitSelection,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFB9FF66).withValues(alpha: 0.2),
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        '$selectedCount selected',
+                        style: const TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          color: Color(0xFFB9FF66),
+                        ),
+                      ),
+                      const SizedBox(width: 3),
+                      const Icon(
+                        Icons.center_focus_weak_rounded,
+                        size: 11,
+                        color: Color(0xFFB9FF66),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}

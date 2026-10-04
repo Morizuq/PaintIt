@@ -1,0 +1,662 @@
+import 'dart:math' as math;
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'package:paintit/features/canvas_engine/application/canvas_controller.dart';
+import 'package:paintit/features/canvas_engine/application/preset_shapes.dart';
+import 'package:paintit/features/canvas_engine/application/svg_path_parser.dart';
+import 'package:paintit/features/canvas_engine/domain/commands/add_object_command.dart';
+import 'package:paintit/features/canvas_engine/domain/models/paint_config.dart';
+import 'package:paintit/features/canvas_engine/domain/models/primitives/path_object.dart';
+
+/// Modal dialog allowing users to import complex vector shapes via presets or raw SVG path data.
+class ImportShapeDialog extends ConsumerStatefulWidget {
+  const ImportShapeDialog({super.key});
+
+  static Future<void> show(BuildContext context) {
+    return showDialog(
+      context: context,
+      builder: (context) => const ImportShapeDialog(),
+    );
+  }
+
+  @override
+  ConsumerState<ImportShapeDialog> createState() => _ImportShapeDialogState();
+}
+
+class _ImportShapeDialogState extends ConsumerState<ImportShapeDialog>
+    with SingleTickerProviderStateMixin {
+  late TabController _tabController;
+  final TextEditingController _svgTextController = TextEditingController();
+
+  int _selectedPresetIndex = 0;
+  Path? _currentPreviewPath;
+  Color _selectedColor = const Color(0xFFB9FF66);
+  PaintingStyle _paintingStyle = PaintingStyle.fill;
+  final double _strokeWidth = 3.0;
+
+  static const List<Color> _palette = [
+    Color(0xFFB9FF66), // Electric Lime
+    Color(0xFF00F0FF), // Cyber Cyan
+    Color(0xFFBD00FF), // Neon Purple
+    Color(0xFFFF007A), // Hot Pink
+    Color(0xFFFF9900), // Amber Orange
+    Color(0xFFFFFFFF), // Crisp White
+  ];
+
+  @override
+  void initState() {
+    super.initState();
+    _tabController = TabController(length: 2, vsync: this);
+    _tabController.addListener(() {
+      if (_tabController.indexIsChanging) {
+        _updatePreview();
+      }
+    });
+
+    // Default to the first preset
+    _updatePreview();
+  }
+
+  @override
+  void dispose() {
+    _tabController.dispose();
+    _svgTextController.dispose();
+    super.dispose();
+  }
+
+  void _updatePreview() {
+    setState(() {
+      if (_tabController.index == 0) {
+        _currentPreviewPath =
+            PresetShapeLibrary.all[_selectedPresetIndex].pathBuilder();
+      } else {
+        final text = _svgTextController.text.trim();
+        if (text.isNotEmpty) {
+          _currentPreviewPath = SvgPathParser.parse(text);
+        } else {
+          _currentPreviewPath = null;
+        }
+      }
+    });
+  }
+
+  void _importToCanvas() {
+    if (_currentPreviewPath == null) return;
+
+    final controller = ref.read(canvasControllerProvider.notifier);
+    final scene = ref.read(canvasControllerProvider).scene;
+
+    // Center in world coordinates based on current viewport
+    final double zoom = scene.viewport.zoomScale;
+    final Offset worldCenter = Offset(
+      -scene.viewport.position.dx / zoom + 400.0 / zoom,
+      -scene.viewport.position.dy / zoom + 300.0 / zoom,
+    );
+
+    // Normalize path to 140x140 size centered at the calculated world position
+    final Path normalized = SvgPathParser.normalizePath(
+      _currentPreviewPath!,
+      targetSize: const Size(140, 140),
+      targetCenter: worldCenter,
+    );
+
+    final String id = 'shape_${DateTime.now().millisecondsSinceEpoch % 10000}';
+    final pathObject = PathObject(
+      id: id,
+      position: normalized.getBounds().topLeft,
+      path: normalized,
+      paintConfig: PaintConfig(
+        color: _selectedColor,
+        paintingStyle: _paintingStyle,
+        strokeWidth: _strokeWidth,
+      ),
+    );
+
+    controller.executeCommand(AddObjectCommand(object: pathObject));
+    controller.setSelectedIds({id});
+
+    Navigator.of(context).pop();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final screenSize = MediaQuery.sizeOf(context);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final Color bgColor =
+        isDark ? const Color(0xFF13161C) : const Color(0xFFF9FAFC);
+    final Color borderColor =
+        isDark ? const Color(0xFF282C35) : const Color(0xFFE2E4E8);
+    final bool isNarrow = screenSize.width < 580;
+    final double dialogWidth = math.min(screenSize.width - 24, 620);
+    final double dialogHeight =
+        math.min(screenSize.height - 48, isNarrow ? 600 : 520);
+
+    return Dialog(
+      insetPadding: EdgeInsets.symmetric(
+        horizontal: isNarrow ? 12 : 40,
+        vertical: 20,
+      ),
+      backgroundColor: bgColor,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(20),
+        side: BorderSide(color: borderColor),
+      ),
+      child: Container(
+        width: dialogWidth,
+        height: dialogHeight,
+        padding: EdgeInsets.all(isNarrow ? 16 : 20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // Header
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                const Expanded(
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.auto_awesome_rounded,
+                        color: Color(0xFFB9FF66),
+                        size: 22,
+                      ),
+                      SizedBox(width: 10),
+                      Flexible(
+                        child: Text(
+                          'Import Vector Shape',
+                          style: TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: -0.3,
+                          ),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                IconButton(
+                  icon: const Icon(Icons.close_rounded, size: 20),
+                  onPressed: () => Navigator.of(context).pop(),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+
+            if (isNarrow) ...[
+              // Live Shape Preview & Paint Options (Compact Card on Mobile)
+              _buildPreviewAndOptions(isDark, borderColor, isCompact: true),
+              const SizedBox(height: 12),
+
+              // Tabs
+              TabBar(
+                controller: _tabController,
+                indicatorColor: const Color(0xFFB9FF66),
+                labelColor: const Color(0xFFB9FF66),
+                unselectedLabelColor: Colors.grey,
+                tabs: const [
+                  Tab(
+                    icon: Icon(Icons.category_rounded, size: 16),
+                    text: 'Preset Library',
+                  ),
+                  Tab(
+                    icon: Icon(Icons.code_rounded, size: 16),
+                    text: 'Custom SVG / Path',
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+
+              // Tab View Body (Takes remaining space and scrolls smoothly)
+              Expanded(
+                child: TabBarView(
+                  controller: _tabController,
+                  children: [
+                    _buildPresetGrid(isDark, borderColor),
+                    _buildSvgInput(isDark, borderColor),
+                  ],
+                ),
+              ),
+            ] else ...[
+              // Tabs (Desktop)
+              TabBar(
+                controller: _tabController,
+                indicatorColor: const Color(0xFFB9FF66),
+                labelColor: const Color(0xFFB9FF66),
+                unselectedLabelColor: Colors.grey,
+                tabs: const [
+                  Tab(
+                    icon: Icon(Icons.category_rounded, size: 16),
+                    text: 'Preset Library',
+                  ),
+                  Tab(
+                    icon: Icon(Icons.code_rounded, size: 16),
+                    text: 'Custom SVG / Path',
+                  ),
+                ],
+              ),
+              const SizedBox(height: 16),
+
+              // Tab View Body & Preview (Side-by-side desktop)
+              Expanded(
+                child: Row(
+                  children: [
+                    // Left: Selection / Input area
+                    Expanded(
+                      flex: 6,
+                      child: TabBarView(
+                        controller: _tabController,
+                        children: [
+                          _buildPresetGrid(isDark, borderColor),
+                          _buildSvgInput(isDark, borderColor),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 16),
+
+                    // Right: Live Shape Preview & Paint Options
+                    Expanded(
+                      flex: 5,
+                      child: _buildPreviewAndOptions(
+                        isDark,
+                        borderColor,
+                        isCompact: false,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+            const SizedBox(height: 16),
+
+            // Footer Actions
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                TextButton(
+                  onPressed: () => Navigator.of(context).pop(),
+                  child: const Text('Cancel'),
+                ),
+                const SizedBox(width: 12),
+                Flexible(
+                  child: ElevatedButton.icon(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFFB9FF66),
+                      foregroundColor: const Color(0xFF0B0C0F),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 18,
+                        vertical: 12,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                    ),
+                    icon: const Icon(Icons.add_rounded, size: 18),
+                    label: const Text(
+                      'Insert into Canvas',
+                      style: TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                    onPressed: _currentPreviewPath == null
+                        ? null
+                        : _importToCanvas,
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildPresetGrid(bool isDark, Color borderColor) {
+    return ListView.separated(
+      itemCount: PresetShapeLibrary.all.length,
+      separatorBuilder: (_, _) => const SizedBox(height: 8),
+      itemBuilder: (context, index) {
+        final preset = PresetShapeLibrary.all[index];
+        final isSelected = _selectedPresetIndex == index;
+
+        return InkWell(
+          borderRadius: BorderRadius.circular(10),
+          onTap: () {
+            setState(() {
+              _selectedPresetIndex = index;
+              _updatePreview();
+            });
+          },
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            decoration: BoxDecoration(
+              color: isSelected
+                  ? const Color(0xFFB9FF66).withValues(alpha: 0.12)
+                  : Colors.transparent,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(
+                color: isSelected ? const Color(0xFFB9FF66) : borderColor,
+              ),
+            ),
+            child: Row(
+              children: [
+                Icon(
+                  preset.icon,
+                  size: 22,
+                  color: isSelected ? const Color(0xFFB9FF66) : Colors.grey,
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        preset.name,
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight:
+                              isSelected ? FontWeight.w700 : FontWeight.w500,
+                        ),
+                      ),
+                      Text(
+                        preset.description,
+                        style:
+                            const TextStyle(fontSize: 10.5, color: Colors.grey),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildSvgInput(bool isDark, Color borderColor) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text(
+          'Paste SVG <path d="..." /> or path data:',
+          style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600),
+        ),
+        const SizedBox(height: 6),
+        Expanded(
+          child: TextField(
+            controller: _svgTextController,
+            maxLines: null,
+            expands: true,
+            style: const TextStyle(fontFamily: 'monospace', fontSize: 11),
+            decoration: InputDecoration(
+              hintText: 'e.g. M 10 80 Q 52.5 10, 95 80 T 180 80 Z',
+              filled: true,
+              fillColor: isDark ? const Color(0xFF0C0E12) : Colors.white,
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(8),
+                borderSide: BorderSide(color: borderColor),
+              ),
+            ),
+            onChanged: (_) => _updatePreview(),
+          ),
+        ),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 6,
+          children: [
+            ActionChip(
+              label: const Text('Sample Wave', style: TextStyle(fontSize: 10)),
+              onPressed: () {
+                _svgTextController.text =
+                    'M 10 80 Q 52.5 10, 95 80 T 180 80 T 265 80';
+                _paintingStyle = PaintingStyle.stroke;
+                _updatePreview();
+              },
+            ),
+            ActionChip(
+              label: const Text('Sample Heart', style: TextStyle(fontSize: 10)),
+              onPressed: () {
+                _svgTextController.text =
+                    'M 10 32 A 20 20 0 0 1 50 32 A 20 20 0 0 1 90 32 Q 90 65 50 95 Q 10 65 10 32 Z';
+                _paintingStyle = PaintingStyle.fill;
+                _updatePreview();
+              },
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _buildPreviewAndOptions(
+    bool isDark,
+    Color borderColor, {
+    required bool isCompact,
+  }) {
+    if (isCompact) {
+      return Container(
+        padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(
+          color: isDark ? const Color(0xFF090A0D) : const Color(0xFFF1F3F6),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: borderColor),
+        ),
+        child: Row(
+          children: [
+            // Compact Square Preview
+            SizedBox(
+              width: 88,
+              height: 88,
+              child: ClipRect(
+                child: CustomPaint(
+                  painter: _ShapePreviewPainter(
+                    path: _currentPreviewPath,
+                    color: _selectedColor,
+                    style: _paintingStyle,
+                    strokeWidth: _strokeWidth,
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 12),
+            // Style & Color Controls
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  SegmentedButton<PaintingStyle>(
+                    style: const ButtonStyle(
+                      visualDensity: VisualDensity.compact,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    segments: const [
+                      ButtonSegment(
+                        value: PaintingStyle.fill,
+                        label: Text('Fill', style: TextStyle(fontSize: 11)),
+                      ),
+                      ButtonSegment(
+                        value: PaintingStyle.stroke,
+                        label: Text('Stroke', style: TextStyle(fontSize: 11)),
+                      ),
+                    ],
+                    selected: {_paintingStyle},
+                    onSelectionChanged: (val) {
+                      setState(() => _paintingStyle = val.first);
+                    },
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      for (final color in _palette)
+                        GestureDetector(
+                          onTap: () => setState(() => _selectedColor = color),
+                          child: Container(
+                            width: 22,
+                            height: 22,
+                            decoration: BoxDecoration(
+                              color: color,
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                color: _selectedColor == color
+                                    ? Colors.white
+                                    : Colors.transparent,
+                                width: 2,
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        // Live Preview Box
+        Expanded(
+          child: Container(
+            width: double.infinity,
+            decoration: BoxDecoration(
+              color: isDark ? const Color(0xFF090A0D) : const Color(0xFFF1F3F6),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: borderColor),
+            ),
+            child: ClipRect(
+              child: CustomPaint(
+                painter: _ShapePreviewPainter(
+                  path: _currentPreviewPath,
+                  color: _selectedColor,
+                  style: _paintingStyle,
+                  strokeWidth: _strokeWidth,
+                ),
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
+
+        // Style selector (Fill / Stroke)
+        Row(
+          children: [
+            Expanded(
+              child: SegmentedButton<PaintingStyle>(
+                segments: const [
+                  ButtonSegment(
+                    value: PaintingStyle.fill,
+                    label: Text('Fill', style: TextStyle(fontSize: 11)),
+                  ),
+                  ButtonSegment(
+                    value: PaintingStyle.stroke,
+                    label: Text('Stroke', style: TextStyle(fontSize: 11)),
+                  ),
+                ],
+                selected: {_paintingStyle},
+                onSelectionChanged: (val) {
+                  setState(() => _paintingStyle = val.first);
+                },
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+
+        // Color Swatches with Wrap (Prevents 27px overflow)
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final color in _palette)
+              GestureDetector(
+                onTap: () => setState(() => _selectedColor = color),
+                child: Container(
+                  width: 24,
+                  height: 24,
+                  decoration: BoxDecoration(
+                    color: color,
+                    shape: BoxShape.circle,
+                    border: Border.all(
+                      color: _selectedColor == color
+                          ? Colors.white
+                          : Colors.transparent,
+                      width: 2,
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+class _ShapePreviewPainter extends CustomPainter {
+  final Path? path;
+  final Color color;
+  final PaintingStyle style;
+  final double strokeWidth;
+
+  const _ShapePreviewPainter({
+    required this.path,
+    required this.color,
+    required this.style,
+    required this.strokeWidth,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (path == null) {
+      final textPainter = TextPainter(
+        text: const TextSpan(
+          text: 'No valid path data',
+          style: TextStyle(color: Colors.grey, fontSize: 11),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      textPainter.paint(
+        canvas,
+        Offset(
+          (size.width - textPainter.width) / 2,
+          (size.height - textPainter.height) / 2,
+        ),
+      );
+      return;
+    }
+
+    // Normalize path to fit within preview box
+    final Path normalized = SvgPathParser.normalizePath(
+      path!,
+      targetSize: Size(size.width * 0.7, size.height * 0.7),
+      targetCenter: Offset(size.width / 2, size.height / 2),
+    );
+
+    final Paint paint = Paint()
+      ..color = color
+      ..style = style
+      ..strokeWidth = strokeWidth
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+
+    canvas.drawPath(normalized, paint);
+  }
+
+  @override
+  bool shouldRepaint(_ShapePreviewPainter oldDelegate) {
+    return oldDelegate.path != path ||
+        oldDelegate.color != color ||
+        oldDelegate.style != style ||
+        oldDelegate.strokeWidth != strokeWidth;
+  }
+}
