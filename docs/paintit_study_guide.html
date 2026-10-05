@@ -1,0 +1,1830 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>PaintIt — Deep Dive Architectural & Mathematical Study Guide</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg-dark: #0B0F19;
+      --bg-card: #131B2E;
+      --bg-card-hover: #1A253D;
+      --bg-code: #0D1322;
+      --border: #23304D;
+      --border-accent: #3B82F6;
+      --text-main: #F1F5F9;
+      --text-muted: #94A3B8;
+      --text-dim: #64748B;
+      --accent-primary: #6366F1;
+      --accent-secondary: #06B6D4;
+      --accent-tertiary: #10B981;
+      --accent-amber: #F59E0B;
+      --accent-rose: #F43F5E;
+      --accent-gradient: linear-gradient(135deg, #6366F1 0%, #06B6D4 100%);
+      --glow: 0 0 25px rgba(99, 102, 241, 0.25);
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html {
+      scroll-behavior: smooth;
+      font-size: 16px;
+    }
+
+    body {
+      background-color: var(--bg-dark);
+      color: var(--text-main);
+      font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+      line-height: 1.7;
+      overflow-x: hidden;
+    }
+
+    /* Top progress bar */
+    #progress-bar {
+      position: fixed;
+      top: 0;
+      left: 0;
+      height: 4px;
+      background: var(--accent-gradient);
+      width: 0%;
+      z-index: 1000;
+      transition: width 0.1s ease;
+      box-shadow: 0 0 10px rgba(6, 182, 212, 0.8);
+    }
+
+    /* Layout */
+    .app-container {
+      display: flex;
+      min-height: 100vh;
+    }
+
+    /* Sidebar Navigation */
+    aside.sidebar {
+      width: 320px;
+      background-color: #0E1424;
+      border-right: 1px solid var(--border);
+      position: fixed;
+      top: 0;
+      bottom: 0;
+      left: 0;
+      padding: 2rem 1.5rem;
+      overflow-y: auto;
+      z-index: 90;
+      scrollbar-width: thin;
+      scrollbar-color: var(--border) transparent;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+      margin-bottom: 2rem;
+      padding-bottom: 1.25rem;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .brand-icon {
+      width: 42px;
+      height: 42px;
+      background: var(--accent-gradient);
+      border-radius: 12px;
+      display: grid;
+      place-items: center;
+      font-size: 1.3rem;
+      box-shadow: var(--glow);
+    }
+
+    .brand-title h1 {
+      font-size: 1.2rem;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      background: var(--accent-gradient);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+
+    .brand-title span {
+      font-size: 0.75rem;
+      color: var(--text-dim);
+      font-family: 'JetBrains Mono', monospace;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+    }
+
+    .nav-group-title {
+      font-size: 0.7rem;
+      text-transform: uppercase;
+      letter-spacing: 0.1em;
+      color: var(--text-dim);
+      font-weight: 700;
+      margin: 1.5rem 0 0.5rem 0.5rem;
+    }
+
+    .nav-links {
+      list-style: none;
+    }
+
+    .nav-links li a {
+      display: flex;
+      align-items: center;
+      gap: 0.6rem;
+      padding: 0.6rem 0.8rem;
+      color: var(--text-muted);
+      text-decoration: none;
+      font-size: 0.88rem;
+      font-weight: 500;
+      border-radius: 8px;
+      transition: all 0.2s ease;
+      margin-bottom: 0.25rem;
+    }
+
+    .nav-links li a:hover {
+      color: var(--text-main);
+      background-color: var(--bg-card);
+      transform: translateX(4px);
+    }
+
+    .nav-links li a.active {
+      color: #fff;
+      background: rgba(99, 102, 241, 0.18);
+      border-left: 3px solid var(--accent-primary);
+      font-weight: 600;
+    }
+
+    .nav-links li a span.badge {
+      margin-left: auto;
+      font-size: 0.65rem;
+      padding: 0.15rem 0.45rem;
+      border-radius: 4px;
+      background: var(--border);
+      color: var(--text-muted);
+      font-family: 'JetBrains Mono', monospace;
+    }
+
+    /* Main Content Area */
+    main.content {
+      margin-left: 320px;
+      padding: 3rem 4.5rem;
+      max-width: 1250px;
+      width: calc(100% - 320px);
+    }
+
+    /* Hero Section */
+    .hero {
+      padding: 3rem 0 4rem 0;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 4rem;
+    }
+
+    .hero-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.5rem;
+      background: rgba(99, 102, 241, 0.12);
+      border: 1px solid rgba(99, 102, 241, 0.3);
+      color: #A5B4FC;
+      padding: 0.35rem 0.85rem;
+      border-radius: 999px;
+      font-size: 0.78rem;
+      font-family: 'JetBrains Mono', monospace;
+      font-weight: 600;
+      margin-bottom: 1.5rem;
+    }
+
+    .hero-badge .pulse {
+      width: 8px;
+      height: 8px;
+      background: #10B981;
+      border-radius: 50%;
+      box-shadow: 0 0 8px #10B981;
+      animation: pulse 2s infinite;
+    }
+
+    @keyframes pulse {
+      0% { transform: scale(0.95); opacity: 0.8; }
+      50% { transform: scale(1.2); opacity: 1; }
+      100% { transform: scale(0.95); opacity: 0.8; }
+    }
+
+    .hero h1 {
+      font-size: 3rem;
+      font-weight: 800;
+      letter-spacing: -0.03em;
+      line-height: 1.15;
+      margin-bottom: 1.25rem;
+    }
+
+    .hero h1 .gradient-text {
+      background: var(--accent-gradient);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+
+    .hero p.lead {
+      font-size: 1.25rem;
+      color: var(--text-muted);
+      max-width: 800px;
+      font-weight: 400;
+      line-height: 1.6;
+    }
+
+    .meta-pills {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.75rem;
+      margin-top: 2rem;
+    }
+
+    .meta-pill {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      padding: 0.5rem 1rem;
+      border-radius: 10px;
+      font-size: 0.82rem;
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      color: var(--text-muted);
+    }
+
+    .meta-pill strong {
+      color: var(--text-main);
+    }
+
+    /* Sections */
+    section {
+      margin-bottom: 5rem;
+      scroll-margin-top: 3rem;
+    }
+
+    .section-header {
+      margin-bottom: 2rem;
+    }
+
+    .section-number {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.82rem;
+      color: var(--accent-secondary);
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.1em;
+      margin-bottom: 0.4rem;
+    }
+
+    h2 {
+      font-size: 2rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      margin-bottom: 0.75rem;
+      color: #fff;
+    }
+
+    h3 {
+      font-size: 1.35rem;
+      font-weight: 600;
+      margin: 2rem 0 1rem 0;
+      color: #E2E8F0;
+    }
+
+    h4 {
+      font-size: 1.1rem;
+      font-weight: 600;
+      margin: 1.5rem 0 0.75rem 0;
+      color: var(--accent-secondary);
+    }
+
+    p {
+      color: var(--text-muted);
+      margin-bottom: 1.25rem;
+      font-size: 1.02rem;
+    }
+
+    strong {
+      color: var(--text-main);
+      font-weight: 600;
+    }
+
+    /* Cards & Grids */
+    .card-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+      gap: 1.5rem;
+      margin: 1.75rem 0;
+    }
+
+    .card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 1.75rem;
+      transition: all 0.25s ease;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .card:hover {
+      border-color: rgba(99, 102, 241, 0.5);
+      background: var(--bg-card-hover);
+      transform: translateY(-2px);
+      box-shadow: 0 12px 28px -8px rgba(0, 0, 0, 0.4);
+    }
+
+    .card-badge {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.7rem;
+      padding: 0.2rem 0.5rem;
+      border-radius: 6px;
+      background: rgba(99, 102, 241, 0.15);
+      color: #818CF8;
+      display: inline-block;
+      margin-bottom: 0.75rem;
+      font-weight: 600;
+    }
+
+    .card h4 {
+      margin: 0 0 0.5rem 0;
+      color: #fff;
+      font-size: 1.15rem;
+    }
+
+    .card p {
+      font-size: 0.92rem;
+      margin-bottom: 0;
+      line-height: 1.6;
+    }
+
+    /* Interactive Euclidean Visualizer */
+    .interactive-box {
+      background: #0E1626;
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 2rem;
+      margin: 2.5rem 0;
+      box-shadow: inset 0 0 40px rgba(0, 0, 0, 0.5);
+    }
+
+    .interactive-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 1rem;
+      margin-bottom: 1.5rem;
+    }
+
+    .interactive-title {
+      font-size: 1.1rem;
+      font-weight: 700;
+      color: #fff;
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+    }
+
+    .canvas-sandbox-wrapper {
+      display: grid;
+      grid-template-columns: 1fr 340px;
+      gap: 1.5rem;
+      align-items: start;
+    }
+
+    @media (max-width: 992px) {
+      .canvas-sandbox-wrapper {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .canvas-viewport-container {
+      background: #070B14;
+      border: 1px solid #1E293B;
+      border-radius: 12px;
+      height: 380px;
+      position: relative;
+      overflow: hidden;
+      cursor: crosshair;
+      user-select: none;
+    }
+
+    #euclidean-canvas {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
+    .canvas-overlay-tag {
+      position: absolute;
+      top: 12px;
+      left: 12px;
+      background: rgba(15, 23, 42, 0.85);
+      border: 1px solid var(--border);
+      padding: 0.3rem 0.7rem;
+      border-radius: 6px;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.75rem;
+      color: var(--accent-secondary);
+      pointer-events: none;
+    }
+
+    .sandbox-controls {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 1.25rem;
+      display: flex;
+      flex-direction: column;
+      gap: 1.25rem;
+    }
+
+    .control-row {
+      display: flex;
+      flex-direction: column;
+      gap: 0.4rem;
+    }
+
+    .control-label {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.8rem;
+      color: var(--text-muted);
+      font-family: 'JetBrains Mono', monospace;
+    }
+
+    .control-label span.val {
+      color: var(--accent-secondary);
+      font-weight: 700;
+    }
+
+    input[type=range] {
+      width: 100%;
+      accent-color: var(--accent-primary);
+      cursor: pointer;
+    }
+
+    .coord-display-card {
+      background: #090D18;
+      border: 1px solid #1E293B;
+      border-radius: 8px;
+      padding: 0.85rem;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.78rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.4rem;
+    }
+
+    .coord-row {
+      display: flex;
+      justify-content: space-between;
+    }
+
+    .coord-label {
+      color: var(--text-dim);
+    }
+
+    .coord-val {
+      color: #38BDF8;
+      font-weight: 600;
+    }
+
+    /* Architecture Visualizer SVG */
+    .arch-diagram-wrapper {
+      background: #0B1120;
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 2rem;
+      margin: 2rem 0;
+      overflow-x: auto;
+    }
+
+    .arch-diagram-svg {
+      width: 100%;
+      max-width: 950px;
+      height: auto;
+      display: block;
+      margin: 0 auto;
+    }
+
+    /* Code Blocks */
+    .code-container {
+      background: var(--bg-code);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      margin: 1.5rem 0;
+      overflow: hidden;
+      position: relative;
+    }
+
+    .code-header {
+      background: #111827;
+      padding: 0.6rem 1.2rem;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-bottom: 1px solid var(--border);
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.78rem;
+      color: var(--text-dim);
+    }
+
+    .code-header .file-name {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      color: #E2E8F0;
+      font-weight: 600;
+    }
+
+    .copy-btn {
+      background: transparent;
+      border: 1px solid var(--border);
+      color: var(--text-muted);
+      padding: 0.25rem 0.6rem;
+      border-radius: 6px;
+      font-size: 0.72rem;
+      cursor: pointer;
+      transition: all 0.2s;
+      font-family: 'JetBrains Mono', monospace;
+    }
+
+    .copy-btn:hover {
+      background: var(--bg-card);
+      color: #fff;
+      border-color: var(--accent-primary);
+    }
+
+    pre {
+      padding: 1.25rem 1.5rem;
+      overflow-x: auto;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.88rem;
+      line-height: 1.65;
+      color: #E2E8F0;
+    }
+
+    /* Syntax Highlighting */
+    .kw { color: #F43F5E; font-weight: 600; } /* keywords */
+    .dt { color: #38BDF8; } /* types */
+    .fn { color: #818CF8; } /* functions */
+    .str { color: #34D399; } /* strings */
+    .num { color: #FBBF24; } /* numbers */
+    .cm { color: #64748B; font-style: italic; } /* comments */
+    .op { color: #94A3B8; } /* operators */
+    .ann { color: #A78BFA; } /* annotations */
+
+    /* Callout Boxes */
+    .callout {
+      border-left: 4px solid var(--accent-primary);
+      background: rgba(99, 102, 241, 0.08);
+      border-radius: 0 12px 12px 0;
+      padding: 1.25rem 1.5rem;
+      margin: 1.75rem 0;
+    }
+
+    .callout.tip {
+      border-left-color: var(--accent-tertiary);
+      background: rgba(16, 185, 129, 0.08);
+    }
+
+    .callout.warning {
+      border-left-color: var(--accent-amber);
+      background: rgba(245, 158, 11, 0.08);
+    }
+
+    .callout.danger {
+      border-left-color: var(--accent-rose);
+      background: rgba(244, 63, 94, 0.08);
+    }
+
+    .callout-title {
+      font-weight: 700;
+      font-size: 0.95rem;
+      margin-bottom: 0.4rem;
+      color: #fff;
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+    }
+
+    .callout p {
+      margin-bottom: 0;
+      font-size: 0.92rem;
+    }
+
+    /* Pipeline Diagram */
+    .pipeline-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      gap: 1rem;
+      margin: 2rem 0;
+      position: relative;
+    }
+
+    .pipeline-step {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 1.25rem;
+      position: relative;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .step-number {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.7rem;
+      font-weight: 700;
+      color: var(--accent-secondary);
+      background: rgba(6, 182, 212, 0.12);
+      width: fit-content;
+      padding: 0.2rem 0.5rem;
+      border-radius: 4px;
+      margin-bottom: 0.75rem;
+    }
+
+    .pipeline-step h5 {
+      font-size: 1rem;
+      margin-bottom: 0.5rem;
+      color: #fff;
+    }
+
+    .pipeline-step p {
+      font-size: 0.82rem;
+      margin-bottom: 0;
+    }
+
+    /* Comparison Table */
+    .table-container {
+      overflow-x: auto;
+      margin: 2rem 0;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      text-align: left;
+      font-size: 0.9rem;
+    }
+
+    th {
+      background: #111827;
+      color: #fff;
+      padding: 1rem 1.25rem;
+      font-weight: 600;
+      border-bottom: 1px solid var(--border);
+    }
+
+    td {
+      padding: 1rem 1.25rem;
+      border-bottom: 1px solid #1E293B;
+      color: var(--text-muted);
+    }
+
+    tr:last-child td {
+      border-bottom: none;
+    }
+
+    tr:hover td {
+      background: rgba(255, 255, 255, 0.02);
+    }
+
+    /* Math Formula Display */
+    .math-formula {
+      background: #090E1A;
+      border: 1px solid #1E2B45;
+      border-radius: 12px;
+      padding: 1.5rem;
+      margin: 1.5rem 0;
+      text-align: center;
+      font-family: 'JetBrains Mono', monospace;
+      color: #38BDF8;
+      font-size: 1.15rem;
+      box-shadow: inset 0 2px 8px rgba(0,0,0,0.4);
+    }
+
+    .math-formula .formula-label {
+      display: block;
+      font-size: 0.75rem;
+      color: var(--text-dim);
+      margin-top: 0.5rem;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+
+    /* Footer */
+    footer {
+      border-top: 1px solid var(--border);
+      padding: 3rem 0;
+      margin-top: 6rem;
+      color: var(--text-dim);
+      font-size: 0.88rem;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 1rem;
+    }
+
+    @media (max-width: 900px) {
+      aside.sidebar {
+        display: none;
+      }
+      main.content {
+        margin-left: 0;
+        padding: 2rem;
+        width: 100%;
+      }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Reading Progress Bar -->
+  <div id="progress-bar"></div>
+
+  <div class="app-container">
+
+    <!-- Sticky Sidebar Navigation -->
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-icon">⚡</div>
+        <div class="brand-title">
+          <h1>PaintIt Study Guide</h1>
+          <span>Morizuq Engineering Deep Dive</span>
+        </div>
+      </div>
+
+      <div class="nav-group-title">Foundations</div>
+      <ul class="nav-links">
+        <li><a href="#overview" class="active">Overview & Scope <span class="badge">00</span></a></li>
+        <li><a href="#zuq-cli">zuq_cli & Scaffolding <span class="badge">01</span></a></li>
+        <li><a href="#euclidean-plane">The Euclidean Plane & Math <span class="badge">02</span></a></li>
+      </ul>
+
+      <div class="nav-group-title">Engine Architecture</div>
+      <ul class="nav-links">
+        <li><a href="#clean-architecture">Clean Architecture Anatomy <span class="badge">03</span></a></li>
+        <li><a href="#canvas-object">CanvasObject Abstract Class <span class="badge">04</span></a></li>
+        <li><a href="#primitives">Geometric Primitives & Polygons <span class="badge">05</span></a></li>
+        <li><a href="#command-pattern">Command Pattern & Undo/Redo <span class="badge">06</span></a></li>
+      </ul>
+
+      <div class="nav-group-title">Algorithms & Compilation</div>
+      <ul class="nav-links">
+        <li><a href="#vector-tracer">Marching Squares & RDP Tracer <span class="badge">07</span></a></li>
+        <li><a href="#code-generator">Dart CustomPainter Generator <span class="badge">08</span></a></li>
+        <li><a href="#interview-prep">Interview & Defense Masterclass <span class="badge">09</span></a></li>
+      </ul>
+    </aside>
+
+    <!-- Main Content -->
+    <main class="content">
+
+      <!-- Hero Section -->
+      <section class="hero" id="overview">
+        <div class="hero-badge">
+          <div class="pulse"></div>
+          <span>COMPREHENSIVE KNOWLEDGE ARCHIVE • REVISION OCT 2026</span>
+        </div>
+        <h1>Mastering <span class="gradient-text">PaintIt</span>: The Math, Architecture, and Mechanics of a Vector Engine</h1>
+        <p class="lead">
+          A definitive, mathematically rigorous engineering syllabus dissecting the complete vector graphics workbench: from affine 2D Euclidean coordinate spaces and polymorphic scene graphs to Marching Squares edge-detection algorithms and AST Flutter code generation.
+        </p>
+
+        <div class="meta-pills">
+          <div class="meta-pill"><strong>Domain:</strong> 2D Computer Graphics & Vector Compilers</div>
+          <div class="meta-pill"><strong>Framework:</strong> Flutter Web (CanvasKit / Skia)</div>
+          <div class="meta-pill"><strong>State Strategy:</strong> Riverpod 2.x Notifier Architecture</div>
+          <div class="meta-pill"><strong>Design Token Foundation:</strong> Scaffolded via zuq_cli</div>
+          <div class="meta-pill"><strong>Author:</strong> Morizuq</div>
+        </div>
+      </section>
+
+      <!-- 01. zuq_cli -->
+      <section id="zuq-cli">
+        <div class="section-header">
+          <div class="section-number">Section 01</div>
+          <h2>Why and How We Used zuq_cli</h2>
+        </div>
+
+        <p>
+          Before a single vector could be drawn on the screen, <strong>PaintIt</strong> required a rock-solid, production-grade foundation. Rather than writing repetitive UI boilerplate or cobbling together arbitrary hex colors and magic numbers, we leveraged <strong>zuq_cli</strong>—Morizuq's own custom open-source developer tool.
+        </p>
+
+        <div class="card-grid">
+          <div class="card">
+            <span class="card-badge">THE PROBLEM</span>
+            <h4>Boilerplate Friction & Design Drift</h4>
+            <p>
+              Starting standard Flutter projects often leads to inconsistent padding, mismatched dark/light color shades, fragmented typography hierarchies, and ad-hoc state wiring that violates Clean Architecture principles from day one.
+            </p>
+          </div>
+          <div class="card">
+            <span class="card-badge">THE ZUQ_CLI SOLUTION</span>
+            <h4>Deterministic Scaffolding</h4>
+            <p>
+              <code>zuq_cli</code> automates the generation of strongly-typed design token primitives (spacing, elevation, border radii, brand color extensions) and scaffolds Clean Architecture folder structures with zero hand-rolled boilerplate.
+            </p>
+          </div>
+        </div>
+
+        <h3>Artifacts Generated by zuq_cli in PaintIt</h3>
+        <p>
+          If you inspect <code>lib/shared/design_system/tokens/</code>, you will see a disciplined design token pipeline generated directly by <code>zuq_cli</code>:
+        </p>
+
+        <ul>
+          <li><strong><code>brand_colors.dart</code>:</strong> Implements Flutter's <code>ThemeExtension&lt;BrandColors&gt;</code> with linear interpolation (<code>lerp</code>) for smooth light-to-dark transitions and BuildContext extensions.</li>
+          <li><strong><code>app_spacing.dart</code>:</strong> Strict 4px/8px modular rhythm (<code>none=0</code>, <code>xs=4</code>, <code>s=8</code>, <code>m=12</code>, <code>l=16</code>, <code>xl=24</code>, <code>xxl=32</code>) preventing visual chaos.</li>
+          <li><strong><code>app_border_radius.dart</code> & <code>app_border_width.dart</code>:</strong> Centralized geometric curvatures (<code>allXS=4</code>, <code>allS=8</code>, <code>allM=12</code>, <code>allL=16</code>, <code>allXL=24</code>) ensuring UI harmony.</li>
+          <li><strong><code>core/theme/theme_mode_notifier.dart</code>:</strong> Reactive Riverpod state management for dynamic system/light/dark theme toggles.</li>
+        </ul>
+
+        <div class="code-container">
+          <div class="code-header">
+            <span class="file-name">lib/shared/design_system/tokens/brand_colors.dart</span>
+            <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+          </div>
+          <pre><code><span class="kw">class</span> <span class="dt">BrandColors</span> <span class="kw">extends</span> <span class="dt">ThemeExtension</span>&lt;<span class="dt">BrandColors</span>&gt; {
+  <span class="kw">final</span> <span class="dt">Color</span> dark;
+  <span class="kw">final</span> <span class="dt">Color</span> mid;
+  <span class="kw">final</span> <span class="dt">Color</span> subtle;
+  <span class="kw">final</span> <span class="dt">Color</span> accent;
+
+  <span class="kw">const</span> <span class="dt">BrandColors</span>({
+    <span class="kw">required</span> <span class="kw">this</span>.dark,
+    <span class="kw">required</span> <span class="kw">this</span>.mid,
+    <span class="kw">required</span> <span class="kw">this</span>.subtle,
+    <span class="kw">required</span> <span class="kw">this</span>.accent,
+  });
+
+  <span class="ann">@override</span>
+  <span class="dt">BrandColors</span> <span class="fn">lerp</span>(<span class="dt">ThemeExtension</span>&lt;<span class="dt">BrandColors</span>&gt;? other, <span class="dt">double</span> t) {
+    <span class="kw">if</span> (other <span class="kw">is!</span> <span class="dt">BrandColors</span>) <span class="kw">return</span> <span class="kw">this</span>;
+    <span class="kw">return</span> <span class="dt">BrandColors</span>(
+      dark: <span class="dt">Color</span>.<span class="fn">lerp</span>(dark, other.dark, t)!,
+      mid: <span class="dt">Color</span>.<span class="fn">lerp</span>(mid, other.mid, t)!,
+      subtle: <span class="dt">Color</span>.<span class="fn">lerp</span>(subtle, other.subtle, t)!,
+      accent: <span class="dt">Color</span>.<span class="fn">lerp</span>(accent, other.accent, t)!,
+    );
+  }
+}</code></pre>
+        </div>
+
+        <div class="callout tip">
+          <div class="callout-title">💡 Why This Matters for Portfolio Interviews</div>
+          <p>
+            When recruiters or senior engineers ask about project inception, you can explain: <em>"Rather than starting from empty folders, I used my own tool — zuq_cli — to generate our design tokens and theme extensions. This ensured PaintIt maintained strict visual rhythm, theme reactivity, and modularity without wasting days configuring design primitives."</em>
+          </p>
+        </div>
+      </section>
+
+      <!-- 02. Euclidean Plane -->
+      <section id="euclidean-plane">
+        <div class="section-header">
+          <div class="section-number">Section 02</div>
+          <h2>The Euclidean Plane & 2D Transformation Math</h2>
+        </div>
+
+        <p>
+          At its core, a professional vector graphics editor is not a UI application; it is a <strong>real-time continuous 2D Euclidean coordinate engine</strong>. In PaintIt, we must bridge the gap between two radically different spatial realities:
+        </p>
+
+        <div class="card-grid">
+          <div class="card">
+            <span class="card-badge">PHYSICAL SPACE</span>
+            <h4>Screen Space (Viewport)</h4>
+            <p>
+              Discrete, integer-based device pixels originating at the top-left corner of the browser viewport $(0, 0)$. Bounds are limited by screen width and height. Touch events and mouse clicks arrive exclusively in Screen Space.
+            </p>
+          </div>
+          <div class="card">
+            <span class="card-badge">MATHEMATICAL SPACE</span>
+            <h4>World Space (Euclidean Canvas)</h4>
+            <p>
+              Continuous, infinite 2D Cartesian plane $(\mathbb{R}^2)$ where $(0, 0)$ is the mathematical origin. Vector vertices, circle radiuses, and Bézier control points exist here as floating-point scalars independent of zoom or monitor DPI.
+            </p>
+          </div>
+        </div>
+
+        <h3>The Affine Transformation Matrix</h3>
+        <p>
+          The mapping between World Space $\mathbf{P}_w = (x_w, y_w)^T$ and Screen Space $\mathbf{P}_s = (x_s, y_s)^T$ is governed by an <strong>Affine 2D Transformation Matrix</strong> combining uniform scale factor $s$ (zoom) and translation vector $\mathbf{t} = (t_x, t_y)^T$ (pan offset):
+        </p>
+
+        <div class="math-formula">
+          $$\begin{bmatrix} x_s \\ y_s \\ 1 \end{bmatrix} = \begin{bmatrix} s & 0 & t_x \\ 0 & s & t_y \\ 0 & 0 & 1 \end{bmatrix} \begin{bmatrix} x_w \\ y_w \\ 1 \end{bmatrix}$$
+          <span class="formula-label">Forward Transformation: World Space to Screen Space</span>
+        </div>
+
+        <div class="math-formula">
+          $$\mathbf{P}_w = \frac{\mathbf{P}_s - \mathbf{t}}{s} \quad \iff \quad x_w = \frac{x_s - t_x}{s}, \quad y_w = \frac{y_s - t_y}{s}$$
+          <span class="formula-label">Inverse Transformation: Screen Space to World Space</span>
+        </div>
+
+        <!-- Interactive Visualizer -->
+        <div class="interactive-box">
+          <div class="interactive-header">
+            <div class="interactive-title">
+              <span>📐</span> Live Interactive Euclidean Coordinate Sandbox
+            </div>
+            <span class="badge" style="background:#1E293B;color:#38BDF8;font-family:monospace;padding:4px 8px;border-radius:4px;">Drag Canvas or Sliders</span>
+          </div>
+
+          <div class="canvas-sandbox-wrapper">
+            <div class="canvas-viewport-container" id="canvas-container">
+              <canvas id="euclidean-canvas"></canvas>
+              <div class="canvas-overlay-tag" id="canvas-status">Origin (0,0) Centered</div>
+            </div>
+
+            <div class="sandbox-controls">
+              <div class="control-row">
+                <div class="control-label">
+                  <span>ZOOM SCALE (s)</span>
+                  <span class="val" id="zoom-val">1.00x</span>
+                </div>
+                <input type="range" id="zoom-slider" min="0.2" max="3.0" step="0.05" value="1.0">
+              </div>
+
+              <div class="control-row">
+                <div class="control-label">
+                  <span>PAN OFFSET X (tx)</span>
+                  <span class="val" id="pan-x-val">0 px</span>
+                </div>
+                <input type="range" id="pan-x-slider" min="-300" max="300" step="5" value="0">
+              </div>
+
+              <div class="control-row">
+                <div class="control-label">
+                  <span>PAN OFFSET Y (ty)</span>
+                  <span class="val" id="pan-y-val">0 px</span>
+                </div>
+                <input type="range" id="pan-y-slider" min="-200" max="200" step="5" value="0">
+              </div>
+
+              <div class="coord-display-card">
+                <div class="coord-row">
+                  <span class="coord-label">Cursor Screen (Ps):</span>
+                  <span class="coord-val" id="screen-coord">(0, 0)</span>
+                </div>
+                <div class="coord-row">
+                  <span class="coord-label">Inverse World (Pw):</span>
+                  <span class="coord-val" id="world-coord">(0.0, 0.0)</span>
+                </div>
+                <div class="coord-row">
+                  <span class="coord-label">Hit Tolerance (8px/s):</span>
+                  <span class="coord-val" id="tolerance-coord">8.00 pts</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <h3>The "Pin-to-Cursor" Zoom Invariant</h3>
+        <p>
+          A common mistake in amateur canvas engines is scaling around $(0, 0)$ or the screen center. When users pinch or scroll to zoom, they expect the point on the canvas directly beneath their mouse pointer to <strong>remain pinned to that exact pixel</strong>.
+        </p>
+
+        <p>
+          Let cursor position in Screen Space be $\mathbf{P}_s$. We first calculate its invariant position in World Space before the zoom:
+        </p>
+        <p style="text-align:center;font-family:'JetBrains Mono',monospace;color:#38BDF8;">
+          $\mathbf{P}_{w} = (\mathbf{P}_s - \mathbf{t}_{old}) / s_{old}$
+        </p>
+        <p>
+          When the scale changes to $s_{new}$, we calculate the new translation $\mathbf{t}_{new}$ such that $\mathbf{P}_w$ still maps to $\mathbf{P}_s$:
+        </p>
+        <div class="math-formula">
+          $$\mathbf{t}_{new} = \mathbf{P}_s - (\mathbf{P}_w \cdot s_{new})$$
+          <span class="formula-label">Focal-Point Zoom Translation Update Equation</span>
+        </div>
+
+        <div class="code-container">
+          <div class="code-header">
+            <span class="file-name">lib/features/canvas_engine/application/canvas_controller.dart</span>
+            <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+          </div>
+          <pre><code><span class="dt">void</span> <span class="fn">zoomAtScreenPoint</span>(<span class="dt">Offset</span> screenPoint, <span class="dt">double</span> factor) {
+  <span class="kw">final</span> <span class="dt">CanvasViewport</span> viewport = state.scene.viewport;
+  <span class="kw">final</span> <span class="dt">double</span> newZoom = (viewport.zoomScale * factor).<span class="fn">clamp</span>(<span class="num">0.05</span>, <span class="num">20.0</span>);
+  <span class="kw">if</span> (newZoom == viewport.zoomScale) <span class="kw">return</span>;
+
+  <span class="cm">// 1. Determine the invariant world point directly under the pointer</span>
+  <span class="kw">final</span> <span class="dt">Offset</span> cursorWorld = viewport.<span class="fn">screenToWorld</span>(screenPoint);
+
+  <span class="cm">// 2. Compute new translation that keeps cursorWorld anchored at screenPoint</span>
+  <span class="kw">final</span> <span class="dt">Offset</span> newPosition = screenPoint - (cursorWorld * newZoom);
+
+  <span class="fn">updateViewport</span>(viewport.<span class="fn">copyWith</span>(position: newPosition, zoomScale: newZoom));
+}</code></pre>
+        </div>
+
+        <h3>Dynamic Level of Detail (LOD) & Infinite Grid</h3>
+        <p>
+          In <code>GridPainter.dart</code>, PaintIt draws an infinite background grid. But as zoom approaches $2000\%$ or $5\%$, a static 40px grid would either drown the screen in solid gray lines or vanish completely. PaintIt applies an adaptive <strong>Level-of-Detail (LOD) octave loop</strong>:
+        </p>
+        <ul>
+          <li>When screen grid spacing ($step \cdot s$) drops below <code>20px</code>, $step$ doubles ($step \times 2$).</li>
+          <li>When screen grid spacing exceeds <code>100px</code>, $step$ halves ($step / 2$).</li>
+          <li>Stroke width is normalized via <code>1.0 / viewport.zoomScale</code> so grid lines remain razor-sharp at 1 physical pixel regardless of zoom.</li>
+        </ul>
+      </section>
+
+      <!-- 03. Clean Architecture -->
+      <section id="clean-architecture">
+        <div class="section-header">
+          <div class="section-number">Section 03</div>
+          <h2>Clean Architecture Anatomy & Unidirectional Data Flow</h2>
+        </div>
+
+        <p>
+          PaintIt adheres strictly to <strong>Uncle Bob's Clean Architecture</strong>. State and domain rules are completely decoupled from UI widgets, enabling pure unit testing without Flutter widget harness overhead.
+        </p>
+
+        <!-- SVG Clean Architecture Flow Diagram -->
+        <div class="arch-diagram-wrapper">
+          <svg class="arch-diagram-svg" viewBox="0 0 900 420" xmlns="http://www.w3.org/2000/svg">
+            <defs>
+              <linearGradient id="grad-pres" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stop-color="#3B82F6" stop-opacity="0.25"/>
+                <stop offset="100%" stop-color="#1D4ED8" stop-opacity="0.1"/>
+              </linearGradient>
+              <linearGradient id="grad-app" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stop-color="#8B5CF6" stop-opacity="0.25"/>
+                <stop offset="100%" stop-color="#6D28D9" stop-opacity="0.1"/>
+              </linearGradient>
+              <linearGradient id="grad-dom" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stop-color="#10B981" stop-opacity="0.25"/>
+                <stop offset="100%" stop-color="#047857" stop-opacity="0.1"/>
+              </linearGradient>
+              <filter id="shadow">
+                <feDropShadow dx="0" dy="8" stdDeviation="6" flood-color="#000" flood-opacity="0.5"/>
+              </filter>
+            </defs>
+
+            <!-- Outer Boundaries -->
+            <rect x="20" y="20" width="860" height="380" rx="16" fill="#0D1527" stroke="#1E293B" stroke-width="1.5"/>
+
+            <!-- Layers -->
+            <!-- Presentation -->
+            <rect x="50" y="60" width="230" height="300" rx="12" fill="url(#grad-pres)" stroke="#3B82F6" stroke-width="1.5" filter="url(#shadow)"/>
+            <text x="165" y="95" fill="#93C5FD" font-family="'Plus Jakarta Sans', sans-serif" font-weight="700" font-size="16" text-anchor="middle">PRESENTATION</text>
+            <text x="165" y="115" fill="#64748B" font-family="'JetBrains Mono', monospace" font-size="11" text-anchor="middle">Widgets & Painters</text>
+
+            <rect x="70" y="140" width="190" height="42" rx="6" fill="#131F38" stroke="#2563EB" stroke-width="1"/>
+            <text x="165" y="166" fill="#E2E8F0" font-family="'JetBrains Mono', monospace" font-size="12" text-anchor="middle">CanvasWorkbench</text>
+
+            <rect x="70" y="195" width="190" height="42" rx="6" fill="#131F38" stroke="#2563EB" stroke-width="1"/>
+            <text x="165" y="221" fill="#E2E8F0" font-family="'JetBrains Mono', monospace" font-size="12" text-anchor="middle">GestureSurface</text>
+
+            <rect x="70" y="250" width="190" height="42" rx="6" fill="#131F38" stroke="#2563EB" stroke-width="1"/>
+            <text x="165" y="276" fill="#E2E8F0" font-family="'JetBrains Mono', monospace" font-size="12" text-anchor="middle">Scene / Grid Painters</text>
+
+            <rect x="70" y="305" width="190" height="42" rx="6" fill="#131F38" stroke="#2563EB" stroke-width="1"/>
+            <text x="165" y="331" fill="#E2E8F0" font-family="'JetBrains Mono', monospace" font-size="12" text-anchor="middle">CodegenDrawer / UI</text>
+
+            <!-- Arrow 1: Pres -> App -->
+            <path d="M 280 210 L 330 210" stroke="#8B5CF6" stroke-width="2.5" marker-end="url(#arrow)" stroke-dasharray="4,4"/>
+            <polygon points="330,210 320,205 320,215" fill="#8B5CF6"/>
+
+            <!-- Application -->
+            <rect x="340" y="60" width="230" height="300" rx="12" fill="url(#grad-app)" stroke="#8B5CF6" stroke-width="1.5" filter="url(#shadow)"/>
+            <text x="455" y="95" fill="#C4B5FD" font-family="'Plus Jakarta Sans', sans-serif" font-weight="700" font-size="16" text-anchor="middle">APPLICATION</text>
+            <text x="455" y="115" fill="#64748B" font-family="'JetBrains Mono', monospace" font-size="11" text-anchor="middle">State Orchestrators</text>
+
+            <rect x="360" y="140" width="190" height="42" rx="6" fill="#1E173D" stroke="#7C3AED" stroke-width="1"/>
+            <text x="455" y="166" fill="#E2E8F0" font-family="'JetBrains Mono', monospace" font-size="12" text-anchor="middle">CanvasController</text>
+
+            <rect x="360" y="195" width="190" height="42" rx="6" fill="#1E173D" stroke="#7C3AED" stroke-width="1"/>
+            <text x="455" y="221" fill="#E2E8F0" font-family="'JetBrains Mono', monospace" font-size="12" text-anchor="middle">DartCodeGenerator</text>
+
+            <rect x="360" y="250" width="190" height="42" rx="6" fill="#1E173D" stroke="#7C3AED" stroke-width="1"/>
+            <text x="455" y="276" fill="#E2E8F0" font-family="'JetBrains Mono', monospace" font-size="12" text-anchor="middle">ImageContourTracer</text>
+
+            <rect x="360" y="305" width="190" height="42" rx="6" fill="#1E173D" stroke="#7C3AED" stroke-width="1"/>
+            <text x="455" y="331" fill="#E2E8F0" font-family="'JetBrains Mono', monospace" font-size="12" text-anchor="middle">ToolController</text>
+
+            <!-- Arrow 2: App -> Dom -->
+            <path d="M 570 210 L 620 210" stroke="#10B981" stroke-width="2.5"/>
+            <polygon points="620,210 610,205 610,215" fill="#10B981"/>
+
+            <!-- Domain -->
+            <rect x="630" y="60" width="220" height="300" rx="12" fill="url(#grad-dom)" stroke="#10B981" stroke-width="1.5" filter="url(#shadow)"/>
+            <text x="740" y="95" fill="#6EE7B7" font-family="'Plus Jakarta Sans', sans-serif" font-weight="700" font-size="16" text-anchor="middle">DOMAIN</text>
+            <text x="740" y="115" fill="#64748B" font-family="'JetBrains Mono', monospace" font-size="11" text-anchor="middle">Pure Math & Entities</text>
+
+            <rect x="645" y="140" width="190" height="42" rx="6" fill="#0C251C" stroke="#059669" stroke-width="1"/>
+            <text x="740" y="166" fill="#E2E8F0" font-family="'JetBrains Mono', monospace" font-size="12" text-anchor="middle">CanvasObject (Abstract)</text>
+
+            <rect x="645" y="195" width="190" height="42" rx="6" fill="#0C251C" stroke="#059669" stroke-width="1"/>
+            <text x="740" y="221" fill="#E2E8F0" font-family="'JetBrains Mono', monospace" font-size="12" text-anchor="middle">CanvasScene (Immutable)</text>
+
+            <rect x="645" y="250" width="190" height="42" rx="6" fill="#0C251C" stroke="#059669" stroke-width="1"/>
+            <text x="740" y="276" fill="#E2E8F0" font-family="'JetBrains Mono', monospace" font-size="12" text-anchor="middle">CommandHistory</text>
+
+            <rect x="645" y="305" width="190" height="42" rx="6" fill="#0C251C" stroke="#059669" stroke-width="1"/>
+            <text x="740" y="331" fill="#E2E8F0" font-family="'JetBrains Mono', monospace" font-size="12" text-anchor="middle">CanvasViewport (Matrix)</text>
+          </svg>
+        </div>
+
+        <h3>Strict Dependency Direction</h3>
+        <p>
+          In Clean Architecture, source code dependencies must point <strong>only inwards</strong>:
+        </p>
+        <p style="text-align:center;font-family:'JetBrains Mono',monospace;color:#A5B4FC;font-size:1.1rem;">
+          Presentation &rarr; Application &rarr; Domain
+        </p>
+        <p>
+          The <code>domain</code> folder has zero imports from <code>presentation</code> or external state frameworks like Riverpod. Even Flutter dependencies in Domain are limited strictly to fundamental geometric primitives (<code>Offset</code>, <code>Rect</code>, <code>Path</code>, <code>Canvas</code>) from <code>dart:ui</code> and <code>painting</code>.
+        </p>
+      </section>
+
+      <!-- 04. CanvasObject Abstract Class -->
+      <section id="canvas-object">
+        <div class="section-header">
+          <div class="section-number">Section 04</div>
+          <h2>The Abstract Contract: Polymorphic CanvasObject</h2>
+        </div>
+
+        <p>
+          Why did we design <code>CanvasObject</code> as an abstract class instead of using a single monolithic class with an <code>enum ShapeType { rect, circle, line, path }</code>?
+        </p>
+
+        <div class="card-grid">
+          <div class="card">
+            <span class="card-badge">ANTI-PATTERN</span>
+            <h4>The Enum + Switch God Object</h4>
+            <p>
+              A single <code>class Shape</code> with 40 optional fields (radius, points, startAngle, path) and huge <code>switch(shape.type)</code> statements violates the <strong>Open-Closed Principle (OCP)</strong>. Adding a new primitive (e.g., Star or Polygon) requires modifying every single renderer, hit tester, code generator, and serializer in the codebase.
+            </p>
+          </div>
+          <div class="card">
+            <span class="card-badge">CLEAN DESIGN</span>
+            <h4>Polymorphic Dynamic Dispatch</h4>
+            <p>
+              By defining a lean, expressive interface via <code>abstract class CanvasObject</code>, every shape encapsulates its own mathematical boundary, hit-testing logic, rendering, and Dart code generation. The engine renders heterogeneous scenes via <code>object.render(canvas)</code> without ever knowing the concrete type!
+            </p>
+          </div>
+        </div>
+
+        <div class="code-container">
+          <div class="code-header">
+            <span class="file-name">lib/features/canvas_engine/domain/models/canvas_object.dart</span>
+            <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+          </div>
+          <pre><code><span class="kw">abstract class</span> <span class="dt">CanvasObject</span> {
+  <span class="dt">String</span> <span class="kw">get</span> id;
+  <span class="dt">Offset</span> <span class="kw">get</span> position;
+  <span class="dt">PaintConfig</span> <span class="kw">get</span> paintConfig;
+  <span class="dt">Rect</span> <span class="kw">get</span> bounds;
+
+  <span class="cm">/// Spatial intersection check in World coordinates</span>
+  <span class="dt">bool</span> <span class="fn">hitTest</span>(<span class="dt">Offset</span> worldPoint, {<span class="dt">double</span> tolerance = <span class="num">4.0</span>});
+
+  <span class="cm">/// Paint execution into Skia/Impeller Canvas</span>
+  <span class="dt">void</span> <span class="fn">render</span>(<span class="dt">Canvas</span> canvas, <span class="dt">PaintConfig</span> resolvedPaint);
+
+  <span class="cm">/// Emits equivalent Flutter CustomPainter Dart source instructions</span>
+  <span class="dt">String</span> <span class="fn">toDartCode</span>();
+
+  <span class="cm">/// Pure immutable state transitions</span>
+  <span class="dt">CanvasObject</span> <span class="fn">copyWithPosition</span>(<span class="dt">Offset</span> newPosition);
+  <span class="dt">CanvasObject</span> <span class="fn">copyWithPaintConfig</span>(<span class="dt">PaintConfig</span> newPaintConfig);
+}</code></pre>
+        </div>
+
+        <h3>Contract Method Analysis</h3>
+        <div class="table-container">
+          <table>
+            <thead>
+              <tr>
+                <th>Member / Method</th>
+                <th>Return Type</th>
+                <th>Mathematical / Engineering Purpose</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><code>id</code></td>
+                <td><code>String</code></td>
+                <td>UUIDv4 identifier guaranteeing $O(1)$ set lookups in selection and layer management.</td>
+              </tr>
+              <tr>
+                <td><code>bounds</code></td>
+                <td><code>Rect</code></td>
+                <td>Axis-Aligned Bounding Box (AABB) in World Space. Used for rapid early-exit spatial culling.</td>
+              </tr>
+              <tr>
+                <td><code>hitTest(point, tolerance)</code></td>
+                <td><code>bool</code></td>
+                <td>Exact mathematical boundary check. Determines whether user clicked/tapped the shape.</td>
+              </tr>
+              <tr>
+                <td><code>render(canvas, paint)</code></td>
+                <td><code>void</code></td>
+                <td>Direct 2D rasterization pass into Flutter's <code>dart:ui Canvas</code>.</td>
+              </tr>
+              <tr>
+                <td><code>toDartCode()</code></td>
+                <td><code>String</code></td>
+                <td>Generates raw Flutter drawing code (e.g. <code>canvas.drawRect()</code>, <code>canvas.drawPath()</code>).</td>
+              </tr>
+              <tr>
+                <td><code>copyWith...()</code></td>
+                <td><code>CanvasObject</code></td>
+                <td>Functional immutability pattern. Returns a new instance without mutating existing state.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- 05. Geometric Primitives -->
+      <section id="primitives">
+        <div class="section-header">
+          <div class="section-number">Section 05</div>
+          <h2>The Primitives & Hit-Testing Mathematics</h2>
+        </div>
+
+        <p>
+          Hit testing is one of the most computationally delicate problems in vector software. If you test every pixel, performance craters. If you only test bounding boxes, clicking near a circle selects it when it shouldn't. Here is how each primitive solves hit-testing:
+        </p>
+
+        <div class="card-grid">
+          <!-- Circle -->
+          <div class="card">
+            <span class="card-badge">CIRCLE OBJECT</span>
+            <h4>Circle & Euclidean Distance Check</h4>
+            <p>
+              Given a query point $\mathbf{P} = (x, y)$ and center $\mathbf{C} = (c_x, c_y)$ with radius $r$:
+            </p>
+            <p style="font-family:'JetBrains Mono',monospace;color:#38BDF8;font-size:0.85rem;margin-top:0.5rem;">
+              $d^2 = (x - c_x)^2 + (y - c_y)^2$
+            </p>
+            <p style="font-size:0.85rem;margin-top:0.4rem;">
+              <strong>Optimization:</strong> We compare squared distance $d^2 \le (r + tolerance)^2$. This eliminates costly square root ($\sqrt{x}$) calculations on every mouse move!
+            </p>
+          </div>
+
+          <!-- Line -->
+          <div class="card">
+            <span class="card-badge">LINE OBJECT</span>
+            <h4>Line & Perpendicular Projection</h4>
+            <p>
+              Checks distance from point $\mathbf{P}$ to line segment $\mathbf{A}\mathbf{B}$. We compute the scalar projection parameter $t$:
+            </p>
+            <p style="font-family:'JetBrains Mono',monospace;color:#38BDF8;font-size:0.85rem;margin-top:0.5rem;">
+              $t = \frac{(\mathbf{P} - \mathbf{A}) \cdot (\mathbf{B} - \mathbf{A})}{\|\mathbf{B} - \mathbf{A}\|^2}, \quad t \in [0, 1]$
+            </p>
+            <p style="font-size:0.85rem;margin-top:0.4rem;">
+              The closest point on the segment is $\mathbf{C} = \mathbf{A} + t(\mathbf{B} - \mathbf{A})$. Hit test succeeds if $\|\mathbf{P} - \mathbf{C}\| \le tolerance$.
+            </p>
+          </div>
+
+          <!-- Path -->
+          <div class="card">
+            <span class="card-badge">PATH OBJECT</span>
+            <h4>Path Boundary Sampling & PathMetrics</h4>
+            <p>
+              For arbitrary vector curves and Bézier contours:
+            </p>
+            <ul style="font-size:0.85rem;padding-left:1.2rem;margin-top:0.4rem;color:var(--text-muted);">
+              <li><strong>Step 1:</strong> Fast rejection against inflated AABB bounding box ($O(1)$).</li>
+              <li><strong>Step 2 (Filled):</strong> <code>path.contains(point)</code> ray-casting algorithm.</li>
+              <li><strong>Step 3 (Stroked):</strong> <code>path.computeMetrics()</code> walk with 6.0pt sample step to test tangent proximity.</li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="callout warning">
+          <div class="callout-title">⚠️ Resolution-Independent Hit Tolerance</div>
+          <p>
+            Notice that in <code>CanvasScene.findTopmostObjectAt(point)</code>, we do NOT use a fixed 8-point tolerance:
+            <br>
+            <code>final double dynamicTolerance = 8.0 / viewport.zoomScale.clamp(0.05, 20.0);</code>
+            <br>
+            Because touch targets and mouse pointers are measured in <strong>Screen Pixels</strong> (8px feels right to the human finger), we must divide by zoom to project that exact finger thickness back into World Space!
+          </p>
+        </div>
+      </section>
+
+      <!-- 06. Command Pattern -->
+      <section id="command-pattern">
+        <div class="section-header">
+          <div class="section-number">Section 06</div>
+          <h2>The Command Pattern & Undo/Redo Engine</h2>
+        </div>
+
+        <p>
+          In a graphical tool, mutable state is an engineering disaster. If an object is modified directly in memory, implementing Undo/Redo requires deep object cloning and complex diffing. PaintIt solves this with the classic <strong>GoF Command Pattern</strong> coupled with <strong>Immutable Scene Graphs</strong>.
+        </p>
+
+        <div class="arch-diagram-wrapper">
+          <svg class="arch-diagram-svg" viewBox="0 0 850 240" xmlns="http://www.w3.org/2000/svg">
+            <rect x="20" y="20" width="810" height="200" rx="12" fill="#0E1628" stroke="#1E293B" stroke-width="1.5"/>
+
+            <!-- Undo Stack Box -->
+            <rect x="50" y="50" width="220" height="140" rx="8" fill="#131F37" stroke="#3B82F6" stroke-width="1.5"/>
+            <text x="160" y="80" fill="#93C5FD" font-family="'Plus Jakarta Sans', sans-serif" font-weight="700" font-size="14" text-anchor="middle">UNDO STACK</text>
+            <rect x="70" y="95" width="180" height="28" rx="4" fill="#1E293B" stroke="#334155"/>
+            <text x="160" y="114" fill="#E2E8F0" font-family="'JetBrains Mono', monospace" font-size="11" text-anchor="middle">AddObjectCommand (Rect)</text>
+            <rect x="70" y="130" width="180" height="28" rx="4" fill="#1E293B" stroke="#334155"/>
+            <text x="160" y="149" fill="#E2E8F0" font-family="'JetBrains Mono', monospace" font-size="11" text-anchor="middle">MoveObjectsCommand (Δx,Δy)</text>
+
+            <!-- Center Dispatcher -->
+            <circle cx="425" cy="120" r="45" fill="#1E173D" stroke="#8B5CF6" stroke-width="2"/>
+            <text x="425" y="118" fill="#C4B5FD" font-family="'Plus Jakarta Sans', sans-serif" font-weight="700" font-size="12" text-anchor="middle">Command</text>
+            <text x="425" y="133" fill="#C4B5FD" font-family="'Plus Jakarta Sans', sans-serif" font-weight="700" font-size="12" text-anchor="middle">History</text>
+
+            <!-- Arrows -->
+            <path d="M 270 110 L 370 110" stroke="#3B82F6" stroke-width="2"/>
+            <polygon points="370,110 360,105 360,115" fill="#3B82F6"/>
+
+            <path d="M 480 110 L 580 110" stroke="#10B981" stroke-width="2"/>
+            <polygon points="580,110 570,105 570,115" fill="#10B981"/>
+
+            <!-- Redo Stack Box -->
+            <rect x="580" y="50" width="220" height="140" rx="8" fill="#0F2420" stroke="#10B981" stroke-width="1.5"/>
+            <text x="690" y="80" fill="#6EE7B7" font-family="'Plus Jakarta Sans', sans-serif" font-weight="700" font-size="14" text-anchor="middle">REDO STACK</text>
+            <text x="690" y="130" fill="#64748B" font-family="'JetBrains Mono', monospace" font-size="12" text-anchor="middle">(Empty on New Action)</text>
+          </svg>
+        </div>
+
+        <div class="code-container">
+          <div class="code-header">
+            <span class="file-name">lib/features/canvas_engine/domain/commands/command_history.dart</span>
+            <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+          </div>
+          <pre><code><span class="kw">class</span> <span class="dt">CommandHistory</span> {
+  <span class="kw">final</span> <span class="dt">List</span>&lt;<span class="dt">CanvasCommand</span>&gt; _undoStack = [];
+  <span class="kw">final</span> <span class="dt">List</span>&lt;<span class="dt">CanvasCommand</span>&gt; _redoStack = [];
+  <span class="kw">final</span> <span class="dt">int</span> maxHistory;
+
+  <span class="dt">CommandHistory</span>({<span class="kw">this</span>.maxHistory = <span class="num">50</span>});
+
+  <span class="dt">CanvasScene</span> <span class="fn">execute</span>(<span class="dt">CanvasCommand</span> command, <span class="dt">CanvasScene</span> currentScene) {
+    <span class="kw">final</span> <span class="dt">CanvasScene</span> newScene = command.<span class="fn">execute</span>(currentScene);
+    _undoStack.<span class="fn">add</span>(command);
+    <span class="kw">if</span> (_undoStack.length &gt; maxHistory) _undoStack.<span class="fn">removeAt</span>(<span class="num">0</span>);
+    _redoStack.<span class="fn">clear</span>(); <span class="cm">// Invariant: New mutations prune Redo history</span>
+    <span class="kw">return</span> newScene;
+  }
+
+  <span class="dt">CanvasScene</span> <span class="fn">undo</span>(<span class="dt">CanvasScene</span> currentScene) {
+    <span class="kw">if</span> (_undoStack.isEmpty) <span class="kw">return</span> currentScene;
+    <span class="kw">final</span> <span class="dt">CanvasCommand</span> cmd = _undoStack.<span class="fn">removeLast</span>();
+    <span class="kw">final</span> <span class="dt">CanvasScene</span> revertedScene = cmd.<span class="fn">undo</span>(currentScene);
+    _redoStack.<span class="fn">add</span>(cmd);
+    <span class="kw">return</span> revertedScene;
+  }
+}</code></pre>
+        </div>
+      </section>
+
+      <!-- 07. Raster to Vector -->
+      <section id="vector-tracer">
+        <div class="section-header">
+          <div class="section-number">Section 07</div>
+          <h2>The Raster-to-Vector Pipeline: Marching Squares & RDP</h2>
+        </div>
+
+        <p>
+          One of PaintIt's premier capabilities is taking a bitmap screenshot or image upload and converting it into editable vector paths that compile to Flutter code. This pipeline is implemented in <code>image_contour_tracer.dart</code>.
+        </p>
+
+        <div class="pipeline-grid">
+          <div class="pipeline-step">
+            <span class="step-number">STEP 01</span>
+            <h5>BFS Edge Flood Fill</h5>
+            <p>Samples border pixels. Floods inwards along connected background pixels. Only connected border pixels are eliminated—<strong>interior whites inside the logo are preserved</strong>.</p>
+          </div>
+          <div class="pipeline-step">
+            <span class="step-number">STEP 02</span>
+            <h5>Marching Squares</h5>
+            <p>Evaluates $2 \times 2$ pixel neighborhoods. Assigns a 4-bit index ($0 \dots 15$) representing corner states. Generates continuous contour line segments.</p>
+          </div>
+          <div class="pipeline-step">
+            <span class="step-number">STEP 03</span>
+            <h5>Closed Contour Walk</h5>
+            <p>Connects directed line segments into closed polygons. Distinguishes exterior perimeter contours from interior holes using non-zero winding rules.</p>
+          </div>
+          <div class="pipeline-step">
+            <span class="step-number">STEP 04</span>
+            <h5>RDP Polyline Simplification</h5>
+            <p>Ramer-Douglas-Peucker decimation with perpendicular tolerance $\epsilon = 1.0$. Removes collinear vertices, reducing node count by up to <strong>85%</strong>.</p>
+          </div>
+        </div>
+
+        <h3>The 16 Marching Squares Topological Cases</h3>
+        <p>
+          Each $2 \times 2$ block of binary pixels forms a 4-bit binary integer between <code>0000</code> and <code>1111</code>:
+        </p>
+        <p style="font-family:'JetBrains Mono',monospace;color:#38BDF8;font-size:0.95rem;text-align:center;">
+          $\text{Case Index} = (TL \ll 3) \mid (TR \ll 2) \mid (BR \ll 1) \mid BL$
+        </p>
+        <p>
+          Cases 0 and 15 are fully empty or fully solid (no line). Cases 5 and 10 are ambiguous saddle points. PaintIt uses asymptotic decider checks to resolve saddles without self-intersecting loops.
+        </p>
+
+        <div class="code-container">
+          <div class="code-header">
+            <span class="file-name">Ramer-Douglas-Peucker (RDP) Algorithm</span>
+            <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+          </div>
+          <pre><code><span class="dt">List</span>&lt;<span class="dt">Offset</span>&gt; <span class="fn">_simplifyRDP</span>(<span class="dt">List</span>&lt;<span class="dt">Offset</span>&gt; points, <span class="dt">double</span> epsilon) {
+  <span class="kw">if</span> (points.length &lt;= <span class="num">2</span>) <span class="kw">return</span> points;
+
+  <span class="dt">double</span> maxDist = <span class="num">0.0</span>;
+  <span class="dt">int</span> index = <span class="num">0</span>;
+  <span class="kw">final</span> <span class="dt">Offset</span> start = points.first;
+  <span class="kw">final</span> <span class="dt">Offset</span> end = points.last;
+
+  <span class="kw">for</span> (<span class="dt">int</span> i = <span class="num">1</span>; i &lt; points.length - <span class="num">1</span>; i++) {
+    <span class="kw">final</span> <span class="dt">double</span> d = <span class="fn">_perpendicularDistance</span>(points[i], start, end);
+    <span class="kw">if</span> (d &gt; maxDist) {
+      maxDist = d;
+      index = i;
+    }
+  }
+
+  <span class="kw">if</span> (maxDist &gt; epsilon) {
+    <span class="kw">final</span> left = <span class="fn">_simplifyRDP</span>(points.<span class="fn">sublist</span>(<span class="num">0</span>, index + <span class="num">1</span>), epsilon);
+    <span class="kw">final</span> right = <span class="fn">_simplifyRDP</span>(points.<span class="fn">sublist</span>(index), epsilon);
+    <span class="kw">return</span> [...left.<span class="fn">sublist</span>(<span class="num">0</span>, left.length - <span class="num">1</span>), ...right];
+  } <span class="kw">else</span> {
+    <span class="kw">return</span> [start, end];
+  }
+}</code></pre>
+        </div>
+      </section>
+
+      <!-- 08. Code Generator -->
+      <section id="code-generator">
+        <div class="section-header">
+          <div class="section-number">Section 08</div>
+          <h2>The Flutter Dart Code Generation Engine</h2>
+        </div>
+
+        <p>
+          PaintIt isn't just an art canvas; it is a <strong>code compiler</strong>. <code>DartCodeGenerator.dart</code> walks the scene graph AST and synthesizes production-ready Flutter code.
+        </p>
+
+        <h3>Three Export Formats</h3>
+        <ul>
+          <li><strong><code>VectorExportFormat.fullWidget</code>:</strong> Standalone, responsive <code>StatelessWidget</code> with auto-scaling <code>FittedBox</code> and custom class name.</li>
+          <li><strong><code>VectorExportFormat.customPainter</code>:</strong> Standalone <code>CustomPainter</code> class suitable for embedding in an existing Flutter hierarchy.</li>
+          <li><strong><code>VectorExportFormat.rawSnippet</code>:</strong> Pure paint commands (<code>canvas.drawPath(...)</code>) ready to paste directly inside an existing <code>paint(Canvas canvas, Size size)</code> method.</li>
+        </ul>
+
+        <div class="code-container">
+          <div class="code-header">
+            <span class="file-name">Generated Output Example (CustomPainter)</span>
+            <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+          </div>
+          <pre><code><span class="kw">import</span> <span class="str">'package:flutter/material.dart'</span>;
+
+<span class="cm">/// Generated by PaintIt (paintit.morizuq.dev)</span>
+<span class="kw">class</span> <span class="dt">PaintItSceneWidget</span> <span class="kw">extends</span> <span class="dt">StatelessWidget</span> {
+  <span class="kw">const</span> <span class="dt">PaintItSceneWidget</span>({<span class="kw">super</span>.key});
+
+  <span class="ann">@override</span>
+  <span class="dt">Widget</span> <span class="fn">build</span>(<span class="dt">BuildContext</span> context) {
+    <span class="kw">return</span> <span class="dt">FittedBox</span>(
+      fit: <span class="dt">BoxFit</span>.contain,
+      child: <span class="dt">SizedBox</span>(
+        width: <span class="num">400.0</span>,
+        height: <span class="num">300.0</span>,
+        child: <span class="dt">CustomPaint</span>(
+          painter: <span class="dt">_PaintItScenePainter</span>(),
+        ),
+      ),
+    );
+  }
+}</code></pre>
+        </div>
+      </section>
+
+      <!-- 09. Interview Prep -->
+      <section id="interview-prep">
+        <div class="section-header">
+          <div class="section-number">Section 09</div>
+          <h2>Senior Engineering Interview & Defense Masterclass</h2>
+        </div>
+
+        <p>
+          When you showcase PaintIt in senior software engineering interviews, hiring managers will probe whether you merely assembled Flutter widgets or truly understand low-level graphics and architecture. Here are the core defenses:
+        </p>
+
+        <div class="card-grid">
+          <div class="card">
+            <span class="card-badge">QUESTION 1</span>
+            <h4>"Why not use InteractiveViewer?"</h4>
+            <p>
+              <strong>Defense:</strong> <code>InteractiveViewer</code> transforms the entire child widget tree at the compositing layer. It cannot perform resolution-independent hit testing, stroke-width normalization (lines get blurry or gigantic), or level-of-detail grid octaves. PaintIt manages its own viewport transformation matrix directly in Skia.
+            </p>
+          </div>
+
+          <div class="card">
+            <span class="card-badge">QUESTION 2</span>
+            <h4>"How do you handle 10,000 shapes without lag?"</h4>
+            <p>
+              <strong>Defense:</strong> We use Axis-Aligned Bounding Box (AABB) spatial culling. In <code>ScenePainter</code>, before calling <code>render()</code>, we test <code>viewport.getVisibleWorldRect().overlaps(object.bounds)</code>. Offscreen objects are skipped in $O(1)$ time without making GPU draw calls.
+            </p>
+          </div>
+
+          <div class="card">
+            <span class="card-badge">QUESTION 3</span>
+            <h4>"Why use Riverpod over BLoC or setState?"</h4>
+            <p>
+              <strong>Defense:</strong> Riverpod 2.x <code>NotifierProvider</code> provides compile-safe, global dependency injection without BuildContext lookups. Its granular selector mechanism ensures that moving the mouse during hover updates only the cursor readout without triggering rebuilds of the canvas toolbar or inspector panel.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <!-- Footer -->
+      <footer>
+        <div>
+          <strong>PaintIt Architecture & Mathematical Study Guide</strong> • Built for Morizuq
+        </div>
+        <div>
+          Deploy URL: <a href="https://paintit.morizuq.dev" target="_blank" style="color:#38BDF8;text-decoration:none;">paintit.morizuq.dev</a>
+        </div>
+      </footer>
+
+    </main>
+  </div>
+
+  <!-- Interactive Coordinate Script -->
+  <script>
+    // Reading Progress Bar
+    window.addEventListener('scroll', () => {
+      const winScroll = document.body.scrollTop || document.documentElement.scrollTop;
+      const height = document.documentElement.scrollHeight - document.documentElement.clientHeight;
+      const scrolled = (winScroll / height) * 100;
+      document.getElementById('progress-bar').style.width = scrolled + '%';
+    });
+
+    // Copy to Clipboard
+    function copyCode(btn) {
+      const pre = btn.parentElement.nextElementSibling;
+      navigator.clipboard.writeText(pre.innerText);
+      const originalText = btn.innerText;
+      btn.innerText = 'Copied!';
+      btn.style.color = '#10B981';
+      setTimeout(() => {
+        btn.innerText = originalText;
+        btn.style.color = '';
+      }, 1500);
+    }
+
+    // Active Navigation Highlight
+    const sections = document.querySelectorAll('section');
+    const navLinks = document.querySelectorAll('.nav-links li a');
+
+    window.addEventListener('scroll', () => {
+      let current = '';
+      sections.forEach(sec => {
+        const sectionTop = sec.offsetTop - 120;
+        if (pageYOffset >= sectionTop) {
+          current = sec.getAttribute('id');
+        }
+      });
+
+      navLinks.forEach(link => {
+        link.classList.remove('active');
+        if (link.getAttribute('href') === '#' + current) {
+          link.classList.add('active');
+        }
+      });
+    });
+
+    // Interactive Euclidean Canvas Setup
+    const canvas = document.getElementById('euclidean-canvas');
+    const ctx = canvas.getContext('2d');
+    const container = document.getElementById('canvas-container');
+    const zoomSlider = document.getElementById('zoom-slider');
+    const panXSlider = document.getElementById('pan-x-slider');
+    const panYSlider = document.getElementById('pan-y-slider');
+    const zoomVal = document.getElementById('zoom-val');
+    const panXVal = document.getElementById('pan-x-val');
+    const panYVal = document.getElementById('pan-y-val');
+    const screenCoord = document.getElementById('screen-coord');
+    const worldCoord = document.getElementById('world-coord');
+    const toleranceCoord = document.getElementById('tolerance-coord');
+
+    let zoom = 1.0;
+    let panX = 0;
+    let panY = 0;
+    let cursorScreenX = 0;
+    let cursorScreenY = 0;
+    let isDragging = false;
+    let dragStartX = 0;
+    let dragStartY = 0;
+
+    function resizeCanvas() {
+      const rect = container.getBoundingClientRect();
+      canvas.width = rect.width * window.devicePixelRatio;
+      canvas.height = rect.height * window.devicePixelRatio;
+      drawEuclideanScene();
+    }
+
+    window.addEventListener('resize', resizeCanvas);
+
+    function updateCoordinates(clientX, clientY) {
+      const rect = canvas.getBoundingClientRect();
+      cursorScreenX = clientX - rect.left;
+      cursorScreenY = clientY - rect.top;
+
+      // Inverse coordinate transform: P_w = (P_s - pan) / zoom
+      // Screen origin is center of canvas for clear visualization
+      const originScreenX = (rect.width / 2) + panX;
+      const originScreenY = (rect.height / 2) + panY;
+
+      const worldX = (cursorScreenX - originScreenX) / zoom;
+      const worldY = (cursorScreenY - originScreenY) / zoom;
+      const tolerance = (8.0 / zoom).toFixed(2);
+
+      screenCoord.innerText = `(${Math.round(cursorScreenX)}, ${Math.round(cursorScreenY)})`;
+      worldCoord.innerText = `(${worldX.toFixed(1)}, ${worldY.toFixed(1)})`;
+      toleranceCoord.innerText = `${tolerance} pts`;
+    }
+
+    function drawEuclideanScene() {
+      const w = canvas.width;
+      const h = canvas.height;
+      const dpr = window.devicePixelRatio || 1;
+
+      ctx.save();
+      ctx.clearRect(0, 0, w, h);
+      ctx.scale(dpr, dpr);
+
+      const logicalW = w / dpr;
+      const logicalH = h / dpr;
+      const originX = (logicalW / 2) + panX;
+      const originY = (logicalH / 2) + panY;
+
+      // Grid LOD calculation
+      let step = 40.0;
+      while (step * zoom < 25.0) step *= 2.0;
+      while (step * zoom > 90.0) step /= 2.0;
+
+      const minWorldX = -originX / zoom;
+      const maxWorldX = (logicalW - originX) / zoom;
+      const minWorldY = -originY / zoom;
+      const maxWorldY = (logicalH - originY) / zoom;
+
+      const startX = Math.floor(minWorldX / step) * step;
+      const endX = Math.ceil(maxWorldX / step) * step;
+      const startY = Math.floor(minWorldY / step) * step;
+      const endY = Math.ceil(maxWorldY / step) * step;
+
+      // Draw Grid Lines
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.05)';
+      ctx.lineWidth = 1;
+
+      for (let x = startX; x <= endX; x += step) {
+        const sx = originX + (x * zoom);
+        ctx.beginPath();
+        ctx.moveTo(sx, 0);
+        ctx.lineTo(sx, logicalH);
+        ctx.stroke();
+      }
+
+      for (let y = startY; y <= endY; y += step) {
+        const sy = originY + (y * zoom);
+        ctx.beginPath();
+        ctx.moveTo(0, sy);
+        ctx.lineTo(logicalW, sy);
+        ctx.stroke();
+      }
+
+      // Draw World Axes
+      ctx.strokeStyle = 'rgba(99, 102, 241, 0.5)';
+      ctx.lineWidth = 1.5;
+
+      // X Axis
+      ctx.beginPath();
+      ctx.moveTo(0, originY);
+      ctx.lineTo(logicalW, originY);
+      ctx.stroke();
+
+      // Y Axis
+      ctx.beginPath();
+      ctx.moveTo(originX, 0);
+      ctx.lineTo(originX, logicalH);
+      ctx.stroke();
+
+      // Draw Origin Indicator
+      ctx.fillStyle = '#6366F1';
+      ctx.beginPath();
+      ctx.arc(originX, originY, 4, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Draw Demo Vector Shapes in World Space
+      // 1. Rectangle
+      const rectWorldX = -80, rectWorldY = -60, rectW = 80, rectH = 50;
+      ctx.fillStyle = 'rgba(6, 182, 212, 0.2)';
+      ctx.strokeStyle = '#06B6D4';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(originX + (rectWorldX * zoom), originY + (rectWorldY * zoom), rectW * zoom, rectH * zoom, 6 * zoom);
+      ctx.fill();
+      ctx.stroke();
+
+      // 2. Circle
+      const circleWorldX = 60, circleWorldY = 30, circleRadius = 35;
+      ctx.fillStyle = 'rgba(244, 63, 94, 0.2)';
+      ctx.strokeStyle = '#F43F5E';
+      ctx.beginPath();
+      ctx.arc(originX + (circleWorldX * zoom), originY + (circleWorldY * zoom), circleRadius * zoom, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // 3. Vector Triangle
+      ctx.fillStyle = 'rgba(16, 185, 129, 0.2)';
+      ctx.strokeStyle = '#10B981';
+      ctx.beginPath();
+      ctx.moveTo(originX + (20 * zoom), originY + (-70 * zoom));
+      ctx.lineTo(originX + (80 * zoom), originY + (-20 * zoom));
+      ctx.lineTo(originX + (-20 * zoom), originY + (-20 * zoom));
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Draw Cursor Reticle
+      if (cursorScreenX > 0 && cursorScreenY > 0) {
+        ctx.strokeStyle = '#F59E0B';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.arc(cursorScreenX, cursorScreenY, 6, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      ctx.restore();
+    }
+
+    // Event Listeners for Controls
+    zoomSlider.addEventListener('input', (e) => {
+      zoom = parseFloat(e.target.value);
+      zoomVal.innerText = zoom.toFixed(2) + 'x';
+      drawEuclideanScene();
+    });
+
+    panXSlider.addEventListener('input', (e) => {
+      panX = parseInt(e.target.value);
+      panXVal.innerText = panX + ' px';
+      drawEuclideanScene();
+    });
+
+    panYSlider.addEventListener('input', (e) => {
+      panY = parseInt(e.target.value);
+      panYVal.innerText = panY + ' px';
+      drawEuclideanScene();
+    });
+
+    // Mouse Drag on Canvas
+    container.addEventListener('mousedown', (e) => {
+      isDragging = true;
+      dragStartX = e.clientX - panX;
+      dragStartY = e.clientY - panY;
+    });
+
+    window.addEventListener('mouseup', () => { isDragging = false; });
+
+    container.addEventListener('mousemove', (e) => {
+      updateCoordinates(e.clientX, e.clientY);
+      if (isDragging) {
+        panX = e.clientX - dragStartX;
+        panY = e.clientY - dragStartY;
+        panXSlider.value = panX;
+        panYSlider.value = panY;
+        panXVal.innerText = panX + ' px';
+        panYVal.innerText = panY + ' px';
+      }
+      drawEuclideanScene();
+    });
+
+    // Wheel zoom
+    container.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      const delta = e.deltaY < 0 ? 1.1 : 0.9;
+      zoom = Math.min(Math.max(zoom * delta, 0.2), 3.0);
+      zoomSlider.value = zoom;
+      zoomVal.innerText = zoom.toFixed(2) + 'x';
+      drawEuclideanScene();
+    });
+
+    // Initial setup
+    setTimeout(resizeCanvas, 50);
+  </script>
+</body>
+</html>
