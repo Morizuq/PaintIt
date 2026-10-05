@@ -852,6 +852,7 @@
         <li><a href="#vector-tracer">Marching Squares & RDP Tracer <span class="nav-badge">07</span></a></li>
         <li><a href="#code-generator">Dart Code Generation Engine <span class="nav-badge">08</span></a></li>
         <li><a href="#interview-defense">Senior Interview Masterclass <span class="nav-badge">09</span></a></li>
+        <li><a href="#technical-trade-offs">Technical Trade-offs & Invariants <span class="nav-badge">10</span></a></li>
       </ul>
     </aside>
 
@@ -1267,6 +1268,47 @@
           </div>
         </div>
 
+        <h3>Why We Used Abstract Class Over Sealed Class</h3>
+        <p>
+          In Dart 3.0+, <code>sealed class</code> was introduced to provide algebraic data types (ADTs) and compile-time exhaustive pattern matching. Why did we deliberately choose an <code>abstract class</code> over a <code>sealed class</code> for <code>CanvasObject</code>?
+        </p>
+
+        <div class="card-grid">
+          <div class="card">
+            <span class="card-tag">SEALED CLASS LIMITATION</span>
+            <h4>1. Library Boundary & Massive Files</h4>
+            <p>
+              Dart requires all subtypes of a <code>sealed class</code> to be declared in the <strong>exact same library</strong> (the same file or via tightly coupled <code>part</code> directives). If <code>CanvasObject</code> were sealed, <code>RectangleObject</code>, <code>CircleObject</code>, <code>LineObject</code>, <code>PathObject</code>, and <code>ArcObject</code> could not live in separate, modular, cohesive files under <code>domain/models/primitives/</code>.
+            </p>
+          </div>
+
+          <div class="card">
+            <span class="card-tag">EXPRESSION PROBLEM</span>
+            <h4>2. Open-Closed Principle (OCP)</h4>
+            <p>
+              In computer science, this is Philip Wadler’s classic <strong>Expression Problem</strong>:
+              <br>• <strong>Sealed classes (Functional):</strong> Make it easy to add new operations (functions) over a fixed set of types, but hard to add new types.
+              <br>• <strong>Abstract classes (Object-Oriented):</strong> Make it trivial to add new types without modifying existing code. A vector canvas is inherently open-ended.
+            </p>
+          </div>
+
+          <div class="card">
+            <span class="card-tag">ENCAPSULATION</span>
+            <h4>3. Self-Contained Domain Logic</h4>
+            <p>
+              With <code>sealed</code>, behavior is typically externalized into monolithic <code>switch (object)</code> statements across rendering, hit testing, and code generation. With <code>abstract class</code>, rendering and math stay strictly encapsulated within each primitive, adhering to the <strong>Single Responsibility Principle</strong>.
+            </p>
+          </div>
+
+          <div class="card">
+            <span class="card-tag">EXTENSIBILITY</span>
+            <h4>4. Third-Party Plugins & Custom Shapes</h4>
+            <p>
+              A <code>sealed class</code> categorically prohibits external packages from implementing new shapes. With an <code>abstract class</code>, PaintIt can easily support third-party plugin shapes (e.g., Star, Polygon, Spiral, Text, QR Code) without modifying the core engine!
+            </p>
+          </div>
+        </div>
+
         <div class="code-wrapper">
           <div class="code-topbar">
             <span class="code-filename">lib/features/canvas_engine/domain/models/canvas_object.dart</span>
@@ -1615,6 +1657,108 @@
             <h4>"Why use Riverpod over BLoC or setState?"</h4>
             <p>
               <strong>Defense:</strong> Riverpod 2.x <code>NotifierProvider</code> provides compile-safe, global dependency injection without BuildContext lookups. Its granular selector mechanism ensures that moving the mouse during hover updates only the cursor readout without triggering rebuilds of the canvas toolbar or inspector panel.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <!-- Section 10: Technical Trade-Offs & Invariants -->
+      <section id="technical-trade-offs" class="prose-section">
+        <div class="section-eyebrow">Section 10</div>
+        <h2>Engineering Trade-Offs & Architectural Invariants</h2>
+
+        <p>
+          Senior software engineering is the art of choosing the right set of trade-offs. No non-trivial engineering decision comes without a cost. Below are the foundational architectural dilemmas solved in PaintIt, comparing the rejected approach against our production solution.
+        </p>
+
+        <div class="card-grid">
+          <!-- Tradeoff 1 -->
+          <div class="card">
+            <span class="card-tag">GRAPHICS PIPELINE</span>
+            <h4>1. Custom Skia Viewport vs. Flutter's InteractiveViewer</h4>
+            <p>
+              <strong>The Temptation:</strong> Use Flutter's built-in <code>InteractiveViewer</code> for free pan and pinch-to-zoom.
+              <br><br>
+              <strong>The Problem:</strong> <code>InteractiveViewer</code> scales the entire widget subtree at the compositing layer. A 1px border becomes 20px wide at 2000% zoom. It blurs text, distorts handles, prevents resolution-independent hit testing, and makes dynamic level-of-detail (LOD) grid octaves mathematically impossible.
+              <br><br>
+              <strong>Our Choice:</strong> Custom <code>CanvasViewport</code> Affine matrix transformation in Skia (<code>canvas.translate</code> & <code>canvas.scale</code>).
+              <br><br>
+              <strong>The Cost:</strong> We had to hand-craft the 2D matrix inversion, focal-point cursor pinning math, gesture surfaces, and boundary clipping.
+            </p>
+          </div>
+
+          <!-- Tradeoff 2 -->
+          <div class="card">
+            <span class="card-tag">STATE ARCHITECTURE</span>
+            <h4>2. Immutable Scene Graph vs. In-Place Object Mutation</h4>
+            <p>
+              <strong>The Temptation:</strong> Mutate shape properties directly in memory (<code>shape.x += dx</code>) for maximum speed and zero memory allocation.
+              <br><br>
+              <strong>The Problem:</strong> In-place mutation destroys reliable Undo/Redo (demanding expensive deep-clones of the entire canvas on every frame), introduces subtle concurrency race conditions, and makes state changes unpredictable.
+              <br><br>
+              <strong>Our Choice:</strong> Immutable scene graph (<code>CanvasScene</code> and <code>CanvasObject.copyWith</code>) driven by the GoF Command Pattern.
+              <br><br>
+              <strong>The Cost:</strong> Minor garbage collection allocation on state transitions, strictly bounded by shallow list copies and a 50-step <code>CommandHistory</code> limit.
+            </p>
+          </div>
+
+          <!-- Tradeoff 3 -->
+          <div class="card">
+            <span class="card-tag">ALGORITHMS</span>
+            <h4>3. Pure Dart Tracer vs. WebAssembly Potrace (C/C++)</h4>
+            <p>
+              <strong>The Temptation:</strong> Compile the battle-tested C Potrace library to WebAssembly via Emscripten.
+              <br><br>
+              <strong>The Problem:</strong> Requires complex native FFI build toolchains, adds ~1.5MB to the web bundle, requires strict HTTP cross-origin isolation headers (COOP/COEP) that break on basic CDNs, and creates difficult cross-platform compilation bugs.
+              <br><br>
+              <strong>Our Choice:</strong> 100% Pure Dart pipeline: BFS edge flood fill, 2D Marching Squares, and Ramer-Douglas-Peucker (RDP) polyline decimation.
+              <br><br>
+              <strong>The Cost:</strong> Slower on massive (>4K) raster files (mitigated by downsampling and asynchronous background processing).
+            </p>
+          </div>
+
+          <!-- Tradeoff 4 -->
+          <div class="card">
+            <span class="card-tag">RENDER PIPELINE</span>
+            <h4>4. Multi-Layer Painter Stack vs. Monolithic CustomPainter</h4>
+            <p>
+              <strong>The Temptation:</strong> Put all drawing logic (grid, reference image, shapes, selection outlines, cursor beacons) into a single <code>CustomPainter</code>.
+              <br><br>
+              <strong>The Problem:</strong> Moving the mouse to drag a single handle forces Skia to re-rasterize the infinite grid, reference bitmaps, and 500+ vector paths on every 16ms frame!
+              <br><br>
+              <strong>Our Choice:</strong> Decoupled <code>RepaintBoundary</code> stack: <code>GridPainter</code> (only repaints on camera pan/zoom), <code>ScenePainter</code> (only repaints on scene change), and <code>OverlayPainter</code> (repaints at 120fps during active dragging).
+              <br><br>
+              <strong>The Cost:</strong> Slightly deeper widget tree composition in <code>CanvasWorkbench</code>.
+            </p>
+          </div>
+
+          <!-- Tradeoff 5 -->
+          <div class="card">
+            <span class="card-tag">HIT TESTING MATH</span>
+            <h4>5. Tangent Boundary Sampling vs. Bounding Box Testing</h4>
+            <p>
+              <strong>The Temptation:</strong> Test hits solely against <code>object.bounds.contains(point)</code>.
+              <br><br>
+              <strong>The Problem:</strong> Clicking anywhere inside a hollow, stroked circle or open Bézier curve selects it, frustrating users who expect to click empty canvas space inside hollow strokes.
+              <br><br>
+              <strong>Our Choice:</strong> Two-phase hit-testing: (1) Fast $O(1)$ AABB bounding box rejection, (2) If within bounds, evaluate filled ray-casting or sample tangents along <code>path.computeMetrics()</code> at 6.0pt steps.
+              <br><br>
+              <strong>The Cost:</strong> $O(K)$ metric walk on complex vector curves during hit-testing, safeguarded by early-exit bounding box filtering.
+            </p>
+          </div>
+
+          <!-- Tradeoff 6 -->
+          <div class="card">
+            <span class="card-tag">DEPLOYMENT ENGINE</span>
+            <h4>6. CanvasKit (WebAssembly/Skia) vs. HTML DOM Renderer</h4>
+            <p>
+              <strong>The Temptation:</strong> Build with Flutter's HTML renderer (<code>--web-renderer html</code>) for a smaller initial bundle download (~1MB lighter).
+              <br><br>
+              <strong>The Problem:</strong> The HTML renderer relies on browser CSS2D/SVG elements. It produces glitchy text baseline offsets, broken path clip-paths, inconsistent blur shaders, and severe performance drop-offs with 100+ overlapping paths.
+              <br><br>
+              <strong>Our Choice:</strong> CanvasKit WebAssembly release (<code>flutter build web --release</code>).
+              <br><br>
+              <strong>The Cost:</strong> ~2.2MB initial Wasm runtime download on cold cache, in exchange for 100% pixel-perfect desktop-grade Skia rendering and 60fps vector manipulation.
             </p>
           </div>
         </div>
