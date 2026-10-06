@@ -110,5 +110,34 @@ void main() {
       expect(find.text('0 objects'), findsOneWidget);
       expect(container.read(canvasControllerProvider).scene.objects.isEmpty, isTrue);
     });
+
+    testWidgets('Export Studio toolbar button uses ios_share_rounded icon and opens CodegenModal',
+        (tester) async {
+      tester.view.physicalSize = const Size(1400, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+
+      await tester.pumpWidget(buildTestWorkbench());
+      await tester.pump();
+
+      // Verify the export button has the ios_share_rounded icon
+      final exportButtonFinder = find.byTooltip('Export Studio (SVG, PNG, Flutter Code)');
+      expect(exportButtonFinder, findsOneWidget);
+
+      final iconFinder = find.descendant(
+        of: exportButtonFinder,
+        matching: find.byIcon(Icons.ios_share_rounded),
+      );
+      expect(iconFinder, findsOneWidget);
+
+      // Tap Export Studio button
+      await tester.tap(exportButtonFinder);
+      await tester.pumpAndSettle();
+
+      // Verify CodegenModal opened
+      expect(find.text('Flutter Code'), findsOneWidget);
+      expect(find.text('Vector SVG'), findsOneWidget);
+      expect(find.text('Raster PNG'), findsOneWidget);
+    });
   });
 }
