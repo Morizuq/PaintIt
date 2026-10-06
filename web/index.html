@@ -16,14 +16,22 @@
   -->
   <base href="$FLUTTER_BASE_HREF">
 
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <meta charset="UTF-8">
   <meta content="IE=Edge" http-equiv="X-UA-Compatible">
-  <meta name="description" content="A new Flutter project.">
+  <meta name="description" content="PaintIt - High-performance Vector Graphics & CustomPainter Studio for Flutter.">
+
+  <!-- Preconnect & Resource Preload for fast Web/Mobile boot -->
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="preload" href="flutter_bootstrap.js" as="script">
 
   <!-- iOS meta tags & icons -->
   <meta name="mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="black">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="PaintIt">
+  <meta name="apple-touch-fullscreen" content="yes">
+  <meta name="format-detection" content="telephone=no">
   <link rel="apple-touch-icon" href="icons/Icon-192.png">
 
   <!-- Color Scheme & Theme Color: Strict dark studio mode -->
@@ -34,7 +42,7 @@
   <link rel="icon" type="image/svg+xml" href="favicon.svg"/>
   <link rel="alternate icon" type="image/png" href="favicon.png"/>
 
-  <title>PaintIt</title>
+  <title>PaintIt - Vector Graphics &amp; CustomPainter Studio</title>
   <link rel="manifest" href="manifest.json">
 
   <style>
@@ -46,10 +54,123 @@
       color: #FFFFFF !important;
       margin: 0;
       padding: 0;
+      width: 100%;
+      height: 100%;
       overflow: hidden;
+      -webkit-font-smoothing: antialiased;
     }
 
-    /* Prevent external hosting provider overlays (e.g. Netlify HUD badge) from obstructing canvas UI */
+    /* Branded Splash Loader (zero external dependencies) */
+    #paintit-splash {
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      background-color: #0B0C0F;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      z-index: 999999;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      transition: opacity 0.35s ease-out;
+      pointer-events: none;
+    }
+
+    .splash-card {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+      padding: 24px;
+    }
+
+    .splash-logo {
+      width: 64px;
+      height: 64px;
+      border-radius: 16px;
+      background: linear-gradient(135deg, #1C1E24 0%, #12141A 100%);
+      border: 1px solid rgba(185, 255, 102, 0.25);
+      box-shadow: 0 0 32px rgba(185, 255, 102, 0.15);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      margin-bottom: 20px;
+      animation: pulse-glow 2s infinite ease-in-out;
+    }
+
+    @keyframes pulse-glow {
+      0%, 100% {
+        box-shadow: 0 0 20px rgba(185, 255, 102, 0.12);
+        transform: scale(1);
+      }
+      50% {
+        box-shadow: 0 0 35px rgba(185, 255, 102, 0.28);
+        transform: scale(1.03);
+      }
+    }
+
+    .splash-title {
+      font-size: 24px;
+      font-weight: 700;
+      letter-spacing: -0.5px;
+      color: #FFFFFF;
+      margin-bottom: 6px;
+    }
+
+    .splash-subtitle {
+      font-size: 13px;
+      color: #8C94A0;
+      margin-bottom: 24px;
+      letter-spacing: -0.2px;
+    }
+
+    .splash-bar-track {
+      width: 180px;
+      height: 4px;
+      background: rgba(255, 255, 255, 0.08);
+      border-radius: 99px;
+      overflow: hidden;
+      position: relative;
+    }
+
+    .splash-bar-thumb {
+      position: absolute;
+      top: 0;
+      left: 0;
+      height: 100%;
+      width: 40%;
+      background: linear-gradient(90deg, #97DE43, #B9FF66);
+      border-radius: 99px;
+      animation: splash-indeterminate 1.4s infinite ease-in-out;
+    }
+
+    @keyframes splash-indeterminate {
+      0% {
+        left: -40%;
+        width: 30%;
+      }
+      50% {
+        left: 30%;
+        width: 50%;
+      }
+      100% {
+        left: 100%;
+        width: 30%;
+      }
+    }
+
+    .splash-status {
+      font-size: 11px;
+      color: #5B6270;
+      margin-top: 12px;
+      letter-spacing: 0.3px;
+      text-transform: uppercase;
+      font-family: monospace;
+    }
+
+    /* Prevent external hosting provider overlays from obstructing canvas UI */
     #nl-badge-frame,
     iframe[title="Powered by Netlify"],
     iframe[id^="nl-"] {
@@ -67,14 +188,40 @@
   </style>
 </head>
 <body>
-  <!--
-    You can customize the "flutter_bootstrap.js" script.
-    This is useful to provide a custom configuration to the Flutter loader
-    or to give the user feedback during the initialization process.
+  <!-- Instant loading splash to eliminate blank screen stall on web and mobile -->
+  <div id="paintit-splash">
+    <div class="splash-card">
+      <div class="splash-logo">
+        <svg width="34" height="34" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <path d="M13 2L3 14H12L11 22L21 10H12L13 2Z" fill="#B9FF66" stroke="#B9FF66" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+      </div>
+      <div class="splash-title">PaintIt</div>
+      <div class="splash-subtitle">Vector Graphics &amp; CustomPainter Studio</div>
+      <div class="splash-bar-track">
+        <div class="splash-bar-thumb"></div>
+      </div>
+      <div class="splash-status">Bootstrapping Engine...</div>
+    </div>
+  </div>
 
-    For more details:
-    * https://docs.flutter.dev/platform-integration/web/initialization
-  -->
+  <script>
+    (function() {
+      function dismissSplash() {
+        var splash = document.getElementById('paintit-splash');
+        if (splash && splash.style.opacity !== '0') {
+          splash.style.opacity = '0';
+          setTimeout(function() {
+            if (splash.parentNode) splash.parentNode.removeChild(splash);
+          }, 400);
+        }
+      }
+      window.addEventListener('flutter-first-frame', dismissSplash);
+      // Fallback timer if event is delayed
+      setTimeout(dismissSplash, 8000);
+    })();
+  </script>
+
   <script src="flutter_bootstrap.js" async></script>
 </body>
 </html>

@@ -8,7 +8,7 @@ import 'package:paintit/features/canvas_engine/application/dart_code_generator.d
 import 'package:paintit/features/canvas_engine/domain/models/canvas_object.dart';
 import 'package:paintit/features/canvas_engine/presentation/widgets/export_tabs/png_export_view.dart';
 import 'package:paintit/features/canvas_engine/presentation/widgets/export_tabs/svg_export_view.dart';
-import 'syntax_highlighter.dart';
+import 'package:paintit/features/canvas_engine/presentation/widgets/code_preview_viewport.dart';
 
 /// Target export categories supported in the PaintIt Studio.
 enum ExportTargetCategory { flutterCode, svgVector, pngRaster }
@@ -136,9 +136,7 @@ class _CodegenModalState extends ConsumerState<CodegenModal> {
         decoration: BoxDecoration(
           color: active ? editorBg : Colors.transparent,
           borderRadius: const BorderRadius.vertical(top: Radius.circular(8)),
-          border: Border.all(
-            color: active ? borderColor : Colors.transparent,
-          ),
+          border: Border.all(color: active ? borderColor : Colors.transparent),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
@@ -146,7 +144,9 @@ class _CodegenModalState extends ConsumerState<CodegenModal> {
             Icon(
               icon,
               size: 14,
-              color: active ? accent : (isDark ? Colors.white60 : Colors.black54),
+              color: active
+                  ? accent
+                  : (isDark ? Colors.white60 : Colors.black54),
             ),
             const SizedBox(width: 6),
             Text(
@@ -155,7 +155,9 @@ class _CodegenModalState extends ConsumerState<CodegenModal> {
                 fontSize: 12,
                 fontWeight: active ? FontWeight.w700 : FontWeight.w500,
                 color: active
-                    ? (isDark ? const Color(0xFFC9D1D9) : const Color(0xFF24292F))
+                    ? (isDark
+                          ? const Color(0xFFC9D1D9)
+                          : const Color(0xFF24292F))
                     : (isDark ? Colors.white54 : Colors.black45),
               ),
             ),
@@ -165,7 +167,9 @@ class _CodegenModalState extends ConsumerState<CodegenModal> {
               style: TextStyle(
                 fontSize: 10,
                 fontFamily: 'monospace',
-                color: active ? accent : (isDark ? Colors.white38 : Colors.black38),
+                color: active
+                    ? accent
+                    : (isDark ? Colors.white38 : Colors.black38),
               ),
             ),
           ],
@@ -229,7 +233,7 @@ class _CodegenModalState extends ConsumerState<CodegenModal> {
       format: _exportFormat,
     );
 
-    final lines = dartCode.split('\n');
+    dartCode.split('\n');
     final tabFileName = '${_toSnakeCase(className)}.dart';
 
     final Color editorBg = isDark
@@ -399,9 +403,7 @@ class _CodegenModalState extends ConsumerState<CodegenModal> {
                         size: 14,
                       ),
                       label: Text(
-                        _dartDownloadSuccess
-                            ? 'Downloaded!'
-                            : 'Download .dart',
+                        _dartDownloadSuccess ? 'Downloaded!' : 'Download .dart',
                         style: const TextStyle(
                           fontWeight: FontWeight.w700,
                           fontSize: 11.5,
@@ -571,10 +573,7 @@ class _CodegenModalState extends ConsumerState<CodegenModal> {
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                const Icon(
-                                  Icons.tune_rounded,
-                                  size: 14,
-                                ),
+                                const Icon(Icons.tune_rounded, size: 14),
                                 const SizedBox(width: 6),
                                 Text(
                                   'Custom Layers (${_customLayerIds.length})',
@@ -597,103 +596,106 @@ class _CodegenModalState extends ConsumerState<CodegenModal> {
                               ),
                             ),
                         ],
-                          onChanged: (newScope) {
-                            if (newScope == null) return;
-                            setState(() {
-                              _selectedScope = newScope;
-                              if (newScope == 'custom') {
-                                _layerTrayExpanded = true;
+                        onChanged: (newScope) {
+                          if (newScope == null) return;
+                          setState(() {
+                            _selectedScope = newScope;
+                            if (newScope == 'custom') {
+                              _layerTrayExpanded = true;
+                            }
+                            if (!_userEditedName) {
+                              if (newScope == 'all') {
+                                _classNameController.text =
+                                    'PaintItSceneWidget';
+                              } else if (newScope == 'selected') {
+                                final first = scene.objects.firstWhere(
+                                  (o) => scene.selectedIds.contains(o.id),
+                                  orElse: () => scene.objects.first,
+                                );
+                                _classNameController.text =
+                                    DartCodeGenerator.sanitizeClassName(
+                                      first.id,
+                                    );
+                              } else if (newScope == 'custom') {
+                                _classNameController.text =
+                                    'CustomVectorGraphic';
+                              } else {
+                                _classNameController.text =
+                                    DartCodeGenerator.sanitizeClassName(
+                                      newScope,
+                                    );
                               }
-                              if (!_userEditedName) {
-                                if (newScope == 'all') {
-                                  _classNameController.text =
-                                      'PaintItSceneWidget';
-                                } else if (newScope == 'selected') {
-                                  final first = scene.objects.firstWhere(
-                                    (o) => scene.selectedIds.contains(o.id),
-                                    orElse: () => scene.objects.first,
-                                  );
-                                  _classNameController.text =
-                                      DartCodeGenerator.sanitizeClassName(
-                                        first.id,
-                                      );
-                                } else if (newScope == 'custom') {
-                                  _classNameController.text = 'CustomVectorGraphic';
-                                } else {
-                                  _classNameController.text =
-                                      DartCodeGenerator.sanitizeClassName(
-                                        newScope,
-                                      );
-                                }
-                              }
-                            });
-                          },
-                        ),
+                            }
+                          });
+                        },
                       ),
                     ),
-                    const SizedBox(width: 12),
+                  ),
+                  const SizedBox(width: 12),
 
-                    // Layers selector toggle button
-                    InkWell(
-                      onTap: () {
-                        setState(() {
-                          _layerTrayExpanded = !_layerTrayExpanded;
-                          if (_layerTrayExpanded && _selectedScope != 'custom') {
-                            _selectedScope = 'custom';
-                            if (_customLayerIds.isEmpty) {
-                              _customLayerIds = targetObjects.map((o) => o.id).toSet();
-                            }
+                  // Layers selector toggle button
+                  InkWell(
+                    onTap: () {
+                      setState(() {
+                        _layerTrayExpanded = !_layerTrayExpanded;
+                        if (_layerTrayExpanded && _selectedScope != 'custom') {
+                          _selectedScope = 'custom';
+                          if (_customLayerIds.isEmpty) {
+                            _customLayerIds = targetObjects
+                                .map((o) => o.id)
+                                .toSet();
                           }
-                        });
-                      },
-                      borderRadius: BorderRadius.circular(8),
-                      child: Container(
-                        height: 38,
-                        padding: const EdgeInsets.symmetric(horizontal: 10),
-                        decoration: BoxDecoration(
-                          color: _layerTrayExpanded
-                              ? accent.withValues(alpha: 0.15)
-                              : (isDark
+                        }
+                      });
+                    },
+                    borderRadius: BorderRadius.circular(8),
+                    child: Container(
+                      height: 38,
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                      decoration: BoxDecoration(
+                        color: _layerTrayExpanded
+                            ? accent.withValues(alpha: 0.15)
+                            : (isDark
                                   ? const Color(0xFF0D1117)
                                   : const Color(0xFFFFFFFF)),
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(
-                            color: _layerTrayExpanded ? accent : borderColor,
-                          ),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(
+                          color: _layerTrayExpanded ? accent : borderColor,
                         ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              Icons.layers_outlined,
-                              size: 15,
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.layers_outlined,
+                            size: 15,
+                            color: _layerTrayExpanded
+                                ? (isDark ? accent : const Color(0xFF1E8E3E))
+                                : (isDark ? Colors.white70 : Colors.black87),
+                          ),
+                          const SizedBox(width: 6),
+                          Text(
+                            'Pick Layers (${targetObjects.length}/${scene.objects.length})',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w600,
                               color: _layerTrayExpanded
                                   ? (isDark ? accent : const Color(0xFF1E8E3E))
                                   : (isDark ? Colors.white70 : Colors.black87),
                             ),
-                            const SizedBox(width: 6),
-                            Text(
-                              'Pick Layers (${targetObjects.length}/${scene.objects.length})',
-                              style: TextStyle(
-                                fontSize: 11.5,
-                                fontWeight: FontWeight.w600,
-                                color: _layerTrayExpanded
-                                    ? (isDark ? accent : const Color(0xFF1E8E3E))
-                                    : (isDark ? Colors.white70 : Colors.black87),
-                              ),
-                            ),
-                            const SizedBox(width: 4),
-                            Icon(
-                              _layerTrayExpanded
-                                  ? Icons.expand_less_rounded
-                                  : Icons.expand_more_rounded,
-                              size: 16,
-                              color: isDark ? Colors.white60 : Colors.black54,
-                            ),
-                          ],
-                        ),
+                          ),
+                          const SizedBox(width: 4),
+                          Icon(
+                            _layerTrayExpanded
+                                ? Icons.expand_less_rounded
+                                : Icons.expand_more_rounded,
+                            size: 16,
+                            color: isDark ? Colors.white60 : Colors.black54,
+                          ),
+                        ],
                       ),
                     ),
+                  ),
                   const SizedBox(width: 14),
 
                   if (_activeCategory == ExportTargetCategory.flutterCode)
@@ -757,10 +759,10 @@ class _CodegenModalState extends ConsumerState<CodegenModal> {
               width: double.infinity,
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
               decoration: BoxDecoration(
-                color: isDark ? const Color(0xFF161B22) : const Color(0xFFF6F8FA),
-                border: Border(
-                  bottom: BorderSide(color: borderColor),
-                ),
+                color: isDark
+                    ? const Color(0xFF161B22)
+                    : const Color(0xFFF6F8FA),
+                border: Border(bottom: BorderSide(color: borderColor)),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -781,7 +783,9 @@ class _CodegenModalState extends ConsumerState<CodegenModal> {
                       GestureDetector(
                         onTap: () {
                           setState(() {
-                            _customLayerIds = scene.objects.map((o) => o.id).toSet();
+                            _customLayerIds = scene.objects
+                                .map((o) => o.id)
+                                .toSet();
                             _selectedScope = 'custom';
                           });
                         },
@@ -822,7 +826,9 @@ class _CodegenModalState extends ConsumerState<CodegenModal> {
                           GestureDetector(
                             onTap: () {
                               setState(() {
-                                final updated = Set<String>.from(_customLayerIds);
+                                final updated = Set<String>.from(
+                                  _customLayerIds,
+                                );
                                 if (updated.contains(obj.id)) {
                                   updated.remove(obj.id);
                                 } else {
@@ -840,15 +846,19 @@ class _CodegenModalState extends ConsumerState<CodegenModal> {
                               decoration: BoxDecoration(
                                 color: _customLayerIds.contains(obj.id)
                                     ? (isDark
-                                        ? const Color(0xFF21262D)
-                                        : Colors.white)
+                                          ? const Color(0xFF21262D)
+                                          : Colors.white)
                                     : Colors.transparent,
                                 borderRadius: BorderRadius.circular(6),
                                 border: Border.all(
                                   color: _customLayerIds.contains(obj.id)
                                       ? accent
-                                      : (isDark ? Colors.white12 : Colors.black12),
-                                  width: _customLayerIds.contains(obj.id) ? 1.5 : 1.0,
+                                      : (isDark
+                                            ? Colors.white12
+                                            : Colors.black12),
+                                  width: _customLayerIds.contains(obj.id)
+                                      ? 1.5
+                                      : 1.0,
                                 ),
                               ),
                               child: Row(
@@ -860,8 +870,12 @@ class _CodegenModalState extends ConsumerState<CodegenModal> {
                                         : Icons.check_box_outline_blank_rounded,
                                     size: 14,
                                     color: _customLayerIds.contains(obj.id)
-                                        ? (isDark ? accent : const Color(0xFF1E8E3E))
-                                        : (isDark ? Colors.white38 : Colors.black38),
+                                        ? (isDark
+                                              ? accent
+                                              : const Color(0xFF1E8E3E))
+                                        : (isDark
+                                              ? Colors.white38
+                                              : Colors.black38),
                                   ),
                                   const SizedBox(width: 6),
                                   Container(
@@ -882,7 +896,8 @@ class _CodegenModalState extends ConsumerState<CodegenModal> {
                                     style: TextStyle(
                                       fontSize: 11,
                                       fontFamily: 'monospace',
-                                      fontWeight: _customLayerIds.contains(obj.id)
+                                      fontWeight:
+                                          _customLayerIds.contains(obj.id)
                                           ? FontWeight.w700
                                           : FontWeight.w500,
                                       color: isDark
@@ -946,95 +961,37 @@ class _CodegenModalState extends ConsumerState<CodegenModal> {
           if (_activeCategory == ExportTargetCategory.flutterCode)
             // Code Editor Area with Line Number Gutter
             Expanded(
-            child: Container(
-              margin: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-              decoration: BoxDecoration(
-                color: editorBg,
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: borderColor),
-              ),
-              clipBehavior: Clip.antiAlias,
-              child: SingleChildScrollView(
-                scrollDirection: Axis.vertical,
-                child: SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      // Gutter (Line numbers)
-                      Container(
-                        color: gutterBg,
-                        padding: const EdgeInsets.symmetric(
-                          vertical: 12,
-                          horizontal: 10,
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.end,
-                          children: [
-                            for (int i = 1; i <= lines.length; i++)
-                              Text(
-                                '$i',
-                                style: TextStyle(
-                                  fontFamily: 'monospace',
-                                  fontSize: _fontSize,
-                                  height: 1.5,
-                                  color: lineNumberColor,
-                                ),
-                              ),
-                          ],
-                        ),
-                      ),
-
-                      // Code content with syntax tokens
-                      Padding(
-                        padding: const EdgeInsets.symmetric(
-                          vertical: 12,
-                          horizontal: 14,
-                        ),
-                        child: SelectableText.rich(
-                          TextSpan(
-                            children: [
-                              for (int i = 0; i < lines.length; i++) ...[
-                                ...DartSyntaxHighlighter.highlightLine(
-                                  lines[i],
-                                  isDark: isDark,
-                                ),
-                                if (i < lines.length - 1)
-                                  const TextSpan(text: '\n'),
-                              ],
-                            ],
-                            style: TextStyle(
-                              fontFamily: 'monospace',
-                              fontSize: _fontSize,
-                              height: 1.5,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                child: CodePreviewViewport(
+                  code: dartCode,
+                  isDark: isDark,
+                  fontSize: _fontSize,
+                  language: 'dart',
+                  editorBg: editorBg,
+                  gutterBg: gutterBg,
+                  borderColor: borderColor,
                 ),
               ),
+            )
+          else if (_activeCategory == ExportTargetCategory.svgVector)
+            Expanded(
+              child: SvgExportView(
+                scene: scene,
+                targetObjects: targetObjects,
+                assetName: className,
+              ),
+            )
+          else
+            Expanded(
+              child: PngExportView(
+                scene: scene,
+                targetObjects: targetObjects,
+                assetName: className,
+              ),
             ),
-          )
-        else if (_activeCategory == ExportTargetCategory.svgVector)
-          Expanded(
-            child: SvgExportView(
-              scene: scene,
-              targetObjects: targetObjects,
-              assetName: className,
-            ),
-          )
-        else
-          Expanded(
-            child: PngExportView(
-              scene: scene,
-              targetObjects: targetObjects,
-              assetName: className,
-            ),
-          ),
-      ],
-    ),
-  );
+        ],
+      ),
+    );
   }
 }

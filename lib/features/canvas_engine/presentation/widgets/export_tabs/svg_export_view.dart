@@ -5,6 +5,7 @@ import 'package:paintit/features/canvas_engine/application/canvas_file_saver.dar
 import 'package:paintit/features/canvas_engine/application/svg_vector_exporter.dart';
 import 'package:paintit/features/canvas_engine/domain/models/canvas_object.dart';
 import 'package:paintit/features/canvas_engine/domain/models/canvas_scene.dart';
+import 'package:paintit/features/canvas_engine/presentation/widgets/code_preview_viewport.dart';
 
 /// Presentation tab dedicated to viewing, copying, and downloading W3C SVG vector files.
 class SvgExportView extends StatefulWidget {
@@ -58,16 +59,20 @@ class _SvgExportViewState extends State<SvgExportView> {
       scene: widget.scene,
       targetObjects: widget.targetObjects,
     );
-    final lines = svg.split('\n');
+    svg.split('\n');
 
-    final Color editorBg =
-        isDark ? const Color(0xFF0D1117) : const Color(0xFFF6F8FA);
-    final Color gutterBg =
-        isDark ? const Color(0xFF161B22) : const Color(0xFFEAEEF2);
-    final Color borderColor =
-        isDark ? const Color(0xFF30363D) : const Color(0xFFD0D7DE);
-    final Color lineNumberColor =
-        isDark ? const Color(0xFF484F58) : const Color(0xFF8C959F);
+    final Color editorBg = isDark
+        ? const Color(0xFF0D1117)
+        : const Color(0xFFF6F8FA);
+    final Color gutterBg = isDark
+        ? const Color(0xFF161B22)
+        : const Color(0xFFEAEEF2);
+    final Color borderColor = isDark
+        ? const Color(0xFF30363D)
+        : const Color(0xFFD0D7DE);
+    final Color lineNumberColor = isDark
+        ? const Color(0xFF484F58)
+        : const Color(0xFF8C959F);
 
     return Column(
       children: [
@@ -76,9 +81,7 @@ class _SvgExportViewState extends State<SvgExportView> {
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
           decoration: BoxDecoration(
             color: isDark ? const Color(0xFF161B22) : const Color(0xFFF6F8FA),
-            border: Border(
-              bottom: BorderSide(color: borderColor),
-            ),
+            border: Border(bottom: BorderSide(color: borderColor)),
           ),
           child: Row(
             children: [
@@ -112,8 +115,10 @@ class _SvgExportViewState extends State<SvgExportView> {
                 style: OutlinedButton.styleFrom(
                   foregroundColor: isDark ? Colors.white : Colors.black87,
                   side: BorderSide(color: borderColor),
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 8,
+                  ),
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(8),
                   ),
@@ -125,7 +130,9 @@ class _SvgExportViewState extends State<SvgExportView> {
                 label: Text(
                   _copied ? 'Copied SVG!' : 'Copy SVG',
                   style: const TextStyle(
-                      fontWeight: FontWeight.w600, fontSize: 11.5),
+                    fontWeight: FontWeight.w600,
+                    fontSize: 11.5,
+                  ),
                 ),
                 onPressed: () => _copySvg(svg),
               ),
@@ -137,8 +144,10 @@ class _SvgExportViewState extends State<SvgExportView> {
                   backgroundColor: accent,
                   foregroundColor: const Color(0xFF0B0C0F),
                   elevation: 0,
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 8,
+                  ),
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(8),
                   ),
@@ -152,7 +161,9 @@ class _SvgExportViewState extends State<SvgExportView> {
                 label: Text(
                   _downloadSuccess ? 'Downloaded!' : 'Download .svg',
                   style: const TextStyle(
-                      fontWeight: FontWeight.w700, fontSize: 11.5),
+                    fontWeight: FontWeight.w700,
+                    fontSize: 11.5,
+                  ),
                 ),
                 onPressed: () => _downloadSvg(svg),
               ),
@@ -162,66 +173,16 @@ class _SvgExportViewState extends State<SvgExportView> {
 
         // SVG Code Editor with line gutter
         Expanded(
-          child: Container(
-            margin: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: editorBg,
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: borderColor),
-            ),
-            clipBehavior: Clip.antiAlias,
-            child: SingleChildScrollView(
-              scrollDirection: Axis.vertical,
-              child: SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    // Gutter
-                    Container(
-                      color: gutterBg,
-                      padding: const EdgeInsets.symmetric(
-                        vertical: 12,
-                        horizontal: 10,
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.end,
-                        children: [
-                          for (int i = 1; i <= lines.length; i++)
-                            Text(
-                              '$i',
-                              style: TextStyle(
-                                fontFamily: 'monospace',
-                                fontSize: _fontSize,
-                                height: 1.5,
-                                color: lineNumberColor,
-                              ),
-                            ),
-                        ],
-                      ),
-                    ),
-
-                    // SVG content
-                    Padding(
-                      padding: const EdgeInsets.symmetric(
-                        vertical: 12,
-                        horizontal: 14,
-                      ),
-                      child: SelectableText(
-                        svg,
-                        style: TextStyle(
-                          fontFamily: 'monospace',
-                          fontSize: _fontSize,
-                          height: 1.5,
-                          color: isDark
-                              ? const Color(0xFF7EE787)
-                              : const Color(0xFF116329),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: CodePreviewViewport(
+              code: svg,
+              isDark: isDark,
+              fontSize: _fontSize,
+              language: 'svg',
+              editorBg: editorBg,
+              gutterBg: gutterBg,
+              borderColor: borderColor,
             ),
           ),
         ),

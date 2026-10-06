@@ -18,7 +18,7 @@ import 'package:paintit/features/canvas_engine/domain/models/primitives/path_obj
 import 'package:paintit/features/canvas_engine/domain/models/reference_image.dart';
 import 'package:paintit/features/canvas_engine/domain/tools/polygon_tool.dart';
 import 'package:paintit/features/canvas_engine/domain/tools/select_tool.dart';
-import 'package:paintit/features/canvas_engine/presentation/widgets/syntax_highlighter.dart';
+import 'package:paintit/features/canvas_engine/presentation/widgets/code_preview_viewport.dart';
 
 /// Modal that lets the user:
 /// 1. Import a raster image via drag-and-drop or file picker.
@@ -79,6 +79,8 @@ class _ImageUploadModalState extends ConsumerState<ImageUploadModal>
   VectorExportFormat _exportFormat = VectorExportFormat.fullWidget;
   bool _isProcessing = false;
   String? _errorMessage;
+  String? _cachedVectorCode;
+  String? _cachedCodeKey;
 
   // ── Tuning ──────────────────────────────────────────────────────────────────
   // tolerance = fraction of max RGB Euclidean distance (441.7).
@@ -262,8 +264,10 @@ class _ImageUploadModalState extends ConsumerState<ImageUploadModal>
     final double scale = 160.0 / math.max(bounds.width, bounds.height);
     final double tx = worldCenter.dx - (bounds.width * scale) / 2;
     final double ty = worldCenter.dy - (bounds.height * scale) / 2;
-    Offset mapPt(Offset o) =>
-        Offset((o.dx - bounds.left) * scale + tx, (o.dy - bounds.top) * scale + ty);
+    Offset mapPt(Offset o) => Offset(
+      (o.dx - bounds.left) * scale + tx,
+      (o.dy - bounds.top) * scale + ty,
+    );
     List<PathCommand> mapCmds(List<PathCommand> c) =>
         c.map((e) => e.mapPoints(mapPt)).toList();
 
@@ -746,9 +750,7 @@ class _ImageUploadModalState extends ConsumerState<ImageUploadModal>
             decoration: BoxDecoration(
               color: Colors.red.withValues(alpha: 0.15),
               borderRadius: BorderRadius.circular(8),
-              border: Border.all(
-                color: Colors.red.withValues(alpha: 0.4),
-              ),
+              border: Border.all(color: Colors.red.withValues(alpha: 0.4)),
             ),
             child: Row(
               children: [
@@ -1631,23 +1633,13 @@ class _ImageUploadModalState extends ConsumerState<ImageUploadModal>
 
           // Code text area
           Expanded(
-            child: SingleChildScrollView(
+            child: Padding(
               padding: const EdgeInsets.all(12),
-              child: SelectableText.rich(
-                TextSpan(
-                  children: code.split('\n').expand((line) {
-                    final spans = DartSyntaxHighlighter.highlightLine(
-                      line,
-                      isDark: isDark,
-                    );
-                    return [...spans, const TextSpan(text: '\n')];
-                  }).toList(),
-                  style: const TextStyle(
-                    fontSize: 11,
-                    fontFamily: 'monospace',
-                    height: 1.4,
-                  ),
-                ),
+              child: CodePreviewViewport(
+                code: code,
+                isDark: isDark,
+                fontSize: 11,
+                language: 'dart',
               ),
             ),
           ),
@@ -1690,6 +1682,17 @@ class _ImageUploadModalState extends ConsumerState<ImageUploadModal>
 
   String _generateCurrentPathCode() {
     if (_tracedPath == null) return '// No vector path extracted yet';
+
+    final String rawName = _vectorNameController.text.trim().isNotEmpty
+        ? _vectorNameController.text.trim()
+        : (_imageName ?? 'VectorLogo');
+
+    final String cacheKey =
+        '${rawName}_${_exportFormat.name}_${_tracedCommands.length}_${_tracedLayers.length}';
+    if (_cachedVectorCode != null && _cachedCodeKey == cacheKey) {
+      return _cachedVectorCode!;
+    }
+
     final Rect bounds = PathCommands.bounds(_tracedCommands);
 
     final List<VectorLayerDescriptor> descriptors = [];
@@ -1716,16 +1719,14 @@ class _ImageUploadModalState extends ConsumerState<ImageUploadModal>
       );
     }
 
-    final String rawName = _vectorNameController.text.trim().isNotEmpty
-        ? _vectorNameController.text.trim()
-        : (_imageName ?? 'VectorLogo');
-
-    return DartCodeGenerator.generateVectorWidget(
+    _cachedCodeKey = cacheKey;
+    _cachedVectorCode = DartCodeGenerator.generateVectorWidget(
       rawName: rawName,
       viewBox: bounds,
       layers: descriptors,
       format: _exportFormat,
     );
+    return _cachedVectorCode!;
   }
 
   // ── Action footer ─────────────────────────────────────────────────────────────
