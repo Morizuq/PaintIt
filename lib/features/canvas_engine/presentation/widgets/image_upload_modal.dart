@@ -2,7 +2,7 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:desktop_drop/desktop_drop.dart';
-import 'package:file_picker/file_picker.dart';
+import 'package:paintit/features/canvas_engine/application/canvas_image_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -30,12 +30,14 @@ class ImageUploadModal extends ConsumerStatefulWidget {
   final ui.Image? initialImage;
   final String? initialImageName;
   final int initialTab;
+  final CanvasImagePicker? imagePicker;
 
   const ImageUploadModal({
     super.key,
     this.initialImage,
     this.initialImageName,
     this.initialTab = 0,
+    this.imagePicker,
   });
 
   static Future<void> show(BuildContext context) {
@@ -93,9 +95,12 @@ class _ImageUploadModalState extends ConsumerState<ImageUploadModal>
   late final AnimationController _pulseCtrl;
   late final Animation<double> _pulseAnim;
 
+  late final CanvasImagePicker _imagePicker;
+
   @override
   void initState() {
     super.initState();
+    _imagePicker = widget.imagePicker ?? CanvasImagePicker();
     if (widget.initialImage != null) {
       _decodedImage = widget.initialImage;
       _imageName = widget.initialImageName ?? 'sample.png';
@@ -154,14 +159,17 @@ class _ImageUploadModalState extends ConsumerState<ImageUploadModal>
   }
 
   Future<void> _pickFromFileSystem() async {
-    final files = await FilePicker.pickFiles(
-      type: FileType.custom,
-      allowedExtensions: ['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp'],
-    );
-    if (files.isEmpty) return;
-    final file = files.first;
-    final bytes = await file.readAsBytes();
-    await _loadFromBytes(bytes, file.name);
+    try {
+      final selected = await _imagePicker.pickImage();
+      if (selected == null) return;
+      await _loadFromBytes(selected.bytes, selected.name);
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _errorMessage = 'Could not load selected image: $e';
+        });
+      }
+    }
   }
 
   Future<void> _onDropDone(DropDoneDetails details) async {
@@ -731,6 +739,38 @@ class _ImageUploadModalState extends ConsumerState<ImageUploadModal>
               ],
             ],
           ),
+        if (_errorMessage != null) ...[
+          const SizedBox(height: 8),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            decoration: BoxDecoration(
+              color: Colors.red.withValues(alpha: 0.15),
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(
+                color: Colors.red.withValues(alpha: 0.4),
+              ),
+            ),
+            child: Row(
+              children: [
+                const Icon(
+                  Icons.error_outline_rounded,
+                  size: 14,
+                  color: Colors.redAccent,
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    _errorMessage!,
+                    style: const TextStyle(
+                      fontSize: 11,
+                      color: Colors.redAccent,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
         const SizedBox(height: 8),
         Text(
           'PNG · JPG · WEBP · BMP — works best on logos with solid backgrounds',
@@ -745,51 +785,55 @@ class _ImageUploadModalState extends ConsumerState<ImageUploadModal>
   }
 
   Widget _buildDropPlaceholder(bool isDark, Color accent) {
-    return Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          AnimatedBuilder(
-            animation: _pulseAnim,
-            builder: (context, _) => Opacity(
-              opacity: _pulseAnim.value,
-              child: Container(
-                width: 72,
-                height: 72,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: accent.withValues(alpha: 0.1),
-                  border: Border.all(
-                    color: accent.withValues(alpha: 0.4),
-                    width: 1.5,
+    return InkWell(
+      onTap: _pickFromFileSystem,
+      borderRadius: BorderRadius.circular(15),
+      child: Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            AnimatedBuilder(
+              animation: _pulseAnim,
+              builder: (context, _) => Opacity(
+                opacity: _pulseAnim.value,
+                child: Container(
+                  width: 72,
+                  height: 72,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: accent.withValues(alpha: 0.1),
+                    border: Border.all(
+                      color: accent.withValues(alpha: 0.4),
+                      width: 1.5,
+                    ),
                   ),
-                ),
-                child: Icon(
-                  Icons.upload_file_rounded,
-                  size: 32,
-                  color: accent.withValues(alpha: 0.8),
+                  child: Icon(
+                    Icons.upload_file_rounded,
+                    size: 32,
+                    color: accent.withValues(alpha: 0.8),
+                  ),
                 ),
               ),
             ),
-          ),
-          const SizedBox(height: 16),
-          Text(
-            'Drop image here',
-            style: TextStyle(
-              fontSize: 15,
-              fontWeight: FontWeight.w600,
-              color: isDark ? Colors.white : Colors.black87,
+            const SizedBox(height: 16),
+            Text(
+              'Drop image here',
+              style: TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.w600,
+                color: isDark ? Colors.white : Colors.black87,
+              ),
             ),
-          ),
-          const SizedBox(height: 6),
-          Text(
-            'or click "Browse files" below',
-            style: TextStyle(
-              fontSize: 12,
-              color: Colors.grey.withValues(alpha: 0.6),
+            const SizedBox(height: 6),
+            Text(
+              'or tap to browse files',
+              style: TextStyle(
+                fontSize: 12,
+                color: Colors.grey.withValues(alpha: 0.6),
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
