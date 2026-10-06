@@ -31,6 +31,14 @@ class MockCanvasToolContext implements CanvasToolContext {
   }
 
   @override
+  void setDraftObjects(List<CanvasObject>? drafts) {
+    currentDraftObject = drafts?.isNotEmpty == true ? drafts!.first : null;
+  }
+
+  @override
+  void setMarqueeRect(Rect? rect) {}
+
+  @override
   void setSelectedIds(Set<String> selectedIds) {
     lastSelectedIds = selectedIds;
     currentScene = currentScene.copyWith(selectedIds: selectedIds);

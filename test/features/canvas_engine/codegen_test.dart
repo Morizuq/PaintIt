@@ -5,8 +5,10 @@ import 'package:paintit/features/canvas_engine/application/dart_code_generator.d
 import 'package:paintit/features/canvas_engine/presentation/widgets/syntax_highlighter.dart';
 import 'package:paintit/features/canvas_engine/domain/models/canvas_scene.dart';
 import 'package:paintit/features/canvas_engine/domain/models/paint_config.dart';
+import 'package:paintit/features/canvas_engine/domain/models/path_command.dart';
 import 'package:paintit/features/canvas_engine/domain/models/primitives/circle_object.dart';
 import 'package:paintit/features/canvas_engine/domain/models/primitives/line_object.dart';
+import 'package:paintit/features/canvas_engine/domain/models/primitives/path_object.dart';
 import 'package:paintit/features/canvas_engine/domain/models/primitives/rectangle_object.dart';
 
 void main() {
@@ -120,6 +122,61 @@ void main() {
       expect(code, contains('Color(0xFFFFFFFF)'));
       expect(code, contains('Layer 1: Red Symbol'));
       expect(code, contains('Layer 2: White Text'));
+    });
+
+    test('generateVectorWidget uses PathCommand cascade without metrics sampling when commands are present', () {
+      final path = Path();
+      final commands = [
+        PathCommand.moveTo(10, 20),
+        PathCommand.lineTo(50, 60),
+        PathCommand.cubicTo(60, 70, 80, 90, 100, 100),
+        PathCommand.close(),
+      ];
+
+      final code = DartCodeGenerator.generateVectorWidget(
+        rawName: 'curved_logo',
+        viewBox: const Rect.fromLTWH(0, 0, 100, 100),
+        layers: [
+          VectorLayerDescriptor(
+            path: path,
+            commands: commands,
+            color: const Color(0xFFEA3338),
+            name: 'Vector Path',
+          ),
+        ],
+        format: VectorExportFormat.fullWidget,
+      );
+
+      expect(code, contains('..moveTo(10, 20)'));
+      expect(code, contains('..lineTo(50, 60)'));
+      expect(code, contains('..cubicTo(60, 70, 80, 90, 100, 100)'));
+      expect(code, contains('..close()'));
+    });
+
+    test('generateFullWidget encapsulates multiple path layers in scoped blocks to prevent identifier collisions', () {
+      final path1 = Path()..addRect(const Rect.fromLTWH(10, 10, 50, 50));
+      final path2 = Path()..addRect(const Rect.fromLTWH(70, 10, 50, 50));
+      final layer0 = PathObject(
+        id: 'AheadFitness_layer_0',
+        position: const Offset(10, 10),
+        path: path1,
+        paintConfig: const PaintConfig(color: Color(0xFFEA3137)),
+      );
+      final layer1 = PathObject(
+        id: 'AheadFitness_layer_1',
+        position: const Offset(70, 10),
+        path: path2,
+        paintConfig: const PaintConfig(color: Color(0xFFFBFBFB)),
+      );
+
+      final scene = CanvasScene(objects: [layer0, layer1]);
+      final code = DartCodeGenerator.generateFullWidget(scene, customClassName: 'AheadFitnessLogo');
+
+      expect(code, contains('// Path: AheadFitness_layer_0'));
+      expect(code, contains('// Path: AheadFitness_layer_1'));
+      // Verify block scoping { ... } wraps each layer
+      expect(code, contains('    // Path: AheadFitness_layer_0\n    {\n      final paint = Paint()'));
+      expect(code, contains('    // Path: AheadFitness_layer_1\n    {\n      final paint = Paint()'));
     });
 
     test('generateFullWidget allows manual class renaming to PaintItLogo', () {

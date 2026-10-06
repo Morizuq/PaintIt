@@ -1,6 +1,8 @@
+import 'dart:math' as math;
 import 'dart:ui';
 import 'package:paintit/features/canvas_engine/domain/models/canvas_object.dart';
 import 'package:paintit/features/canvas_engine/domain/models/canvas_scene.dart';
+import 'package:paintit/features/canvas_engine/domain/models/path_command.dart';
 
 /// Output formats supported when exporting vector graphics as Flutter code.
 enum VectorExportFormat {
@@ -17,11 +19,13 @@ enum VectorExportFormat {
 /// Metadata describing a vector layer for code generation.
 class VectorLayerDescriptor {
   final Path path;
+  final List<PathCommand>? commands;
   final Color color;
   final String name;
 
   const VectorLayerDescriptor({
     required this.path,
+    this.commands,
     required this.color,
     required this.name,
   });
@@ -108,8 +112,14 @@ class DartCodeGenerator {
     final double aspectRatio = vbWidth / vbHeight;
 
     if (format == VectorExportFormat.rawSnippet) {
+      final bool isMulti = objects.length > 1;
       for (int i = 0; i < objects.length; i++) {
-        buffer.writeln(objects[i].toDartCode().trim());
+        _serializeObjectSnippet(
+          buffer,
+          objects[i],
+          isMultiObject: isMulti,
+          baseIndent: '',
+        );
         if (i < objects.length - 1) buffer.writeln();
       }
       return buffer.toString();
@@ -219,14 +229,14 @@ class DartCodeGenerator {
         buffer.writeln();
       }
 
+      final bool isMulti = objects.length > 1;
       for (int i = 0; i < objects.length; i++) {
-        final obj = objects[i];
-        final snippet = obj.toDartCode().trim();
-        final indentedSnippet = snippet
-            .split('\n')
-            .map((line) => '    $line')
-            .join('\n');
-        buffer.writeln(indentedSnippet);
+        _serializeObjectSnippet(
+          buffer,
+          objects[i],
+          isMultiObject: isMulti,
+          baseIndent: '    ',
+        );
         if (i < objects.length - 1) {
           buffer.writeln();
         }
@@ -287,6 +297,9 @@ class DartCodeGenerator {
       buffer.writeln('  final double? height;');
       if (layers.length == 1) {
         buffer.writeln('  final Color? color;');
+      } else {
+        buffer.writeln('  final Color? primaryColor;');
+        buffer.writeln('  final Color? secondaryColor;');
       }
       buffer.writeln();
       buffer.writeln('  const $className({');
@@ -295,6 +308,9 @@ class DartCodeGenerator {
       buffer.writeln('    this.height,');
       if (layers.length == 1) {
         buffer.writeln('    this.color,');
+      } else {
+        buffer.writeln('    this.primaryColor,');
+        buffer.writeln('    this.secondaryColor,');
       }
       buffer.writeln('  });');
       buffer.writeln();
@@ -310,7 +326,9 @@ class DartCodeGenerator {
       if (layers.length == 1) {
         buffer.writeln('          painter: $painterName(color: color),');
       } else {
-        buffer.writeln('          painter: const $painterName(),');
+        buffer.writeln(
+          '          painter: $painterName(primaryColor: primaryColor, secondaryColor: secondaryColor),',
+        );
       }
       buffer.writeln('        ),');
       buffer.writeln('      ),');
@@ -332,7 +350,12 @@ class DartCodeGenerator {
         buffer.writeln();
         buffer.writeln('  const $exportPainterName({this.color});');
       } else {
-        buffer.writeln('  const $exportPainterName();');
+        buffer.writeln('  final Color? primaryColor;');
+        buffer.writeln('  final Color? secondaryColor;');
+        buffer.writeln();
+        buffer.writeln(
+          '  const $exportPainterName({this.primaryColor, this.secondaryColor});',
+        );
       }
       buffer.writeln();
       buffer.writeln('  @override');
@@ -381,6 +404,14 @@ class DartCodeGenerator {
         buffer.writeln('    final paint${i + 1} = Paint()');
         if (layers.length == 1) {
           buffer.writeln('      ..color = color ?? const Color($hexColor)');
+        } else if (i == 0) {
+          buffer.writeln(
+            '      ..color = primaryColor ?? const Color($hexColor)',
+          );
+        } else if (i == 1) {
+          buffer.writeln(
+            '      ..color = secondaryColor ?? const Color($hexColor)',
+          );
         } else {
           buffer.writeln('      ..color = const Color($hexColor)');
         }
@@ -388,7 +419,12 @@ class DartCodeGenerator {
         buffer.writeln();
         buffer.writeln('    final path${i + 1} = Path()');
         buffer.writeln('      ..fillType = PathFillType.evenOdd');
-        _serializePathCommands(buffer, layer.path, indent: '      ');
+        _serializePathCommands(
+          buffer,
+          layer.path,
+          indent: '      ',
+          commands: layer.commands,
+        );
         buffer.writeln('    canvas.drawPath(path${i + 1}, paint${i + 1});');
         if (i < layers.length - 1) buffer.writeln();
       }
@@ -405,8 +441,10 @@ class DartCodeGenerator {
         buffer.writeln('      oldDelegate.color != color;');
       } else {
         buffer.writeln(
-          '  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;',
+          '  bool shouldRepaint(covariant $exportPainterName oldDelegate) =>',
         );
+        buffer.writeln('      oldDelegate.primaryColor != primaryColor ||');
+        buffer.writeln('      oldDelegate.secondaryColor != secondaryColor;');
       }
       buffer.writeln('}');
       return buffer.toString();
@@ -424,7 +462,12 @@ class DartCodeGenerator {
       buffer.writeln();
       buffer.writeln('final path${i + 1} = Path()');
       buffer.writeln('  ..fillType = PathFillType.evenOdd');
-      _serializePathCommands(buffer, layer.path, indent: '  ');
+      _serializePathCommands(
+        buffer,
+        layer.path,
+        indent: '  ',
+        commands: layer.commands,
+      );
       buffer.writeln('canvas.drawPath(path${i + 1}, paint${i + 1});');
       if (i < layers.length - 1) buffer.writeln();
     }
@@ -436,42 +479,91 @@ class DartCodeGenerator {
     StringBuffer buffer,
     Path path, {
     required String indent,
+    List<PathCommand>? commands,
   }) {
+    if (commands != null && commands.isNotEmpty) {
+      PathCommands.writeCascade(buffer, commands, indent: indent);
+      buffer.writeln('$indent;');
+      return;
+    }
+
     final PathMetrics metrics = path.computeMetrics();
-    const double serializationStep = 3.0;
+    const double serializationStep = 2.0;
 
     for (final PathMetric metric in metrics) {
       final double length = metric.length;
       if (length == 0.0) continue;
 
-      final Tangent? startTangent = metric.getTangentForOffset(0.0);
-      if (startTangent != null) {
+      final List<Offset> rawPoints = [];
+      for (double d = 0.0; d < length; d += serializationStep) {
+        final Tangent? tangent = metric.getTangentForOffset(d);
+        if (tangent != null) {
+          rawPoints.add(tangent.position);
+        }
+      }
+      final Tangent? endTangent = metric.getTangentForOffset(length);
+      if (endTangent != null) {
+        if (rawPoints.isEmpty ||
+            (rawPoints.last - endTangent.position).distance > 0.01) {
+          rawPoints.add(endTangent.position);
+        }
+      }
+
+      if (rawPoints.isEmpty) continue;
+
+      final List<Offset> points = _simplifyPathPoints(rawPoints, 0.35);
+      if (points.isEmpty) continue;
+
+      buffer.writeln(
+        '$indent..moveTo(${points.first.dx.toStringAsFixed(1)}, ${points.first.dy.toStringAsFixed(1)})',
+      );
+
+      for (int i = 1; i < points.length; i++) {
         buffer.writeln(
-          '$indent..moveTo(${startTangent.position.dx.toStringAsFixed(1)}, ${startTangent.position.dy.toStringAsFixed(1)})',
+          '$indent..lineTo(${points[i].dx.toStringAsFixed(1)}, ${points[i].dy.toStringAsFixed(1)})',
         );
+      }
 
-        for (double d = serializationStep; d < length; d += serializationStep) {
-          final Tangent? tangent = metric.getTangentForOffset(d);
-          if (tangent != null) {
-            buffer.writeln(
-              '$indent..lineTo(${tangent.position.dx.toStringAsFixed(1)}, ${tangent.position.dy.toStringAsFixed(1)})',
-            );
-          }
-        }
-
-        final Tangent? endTangent = metric.getTangentForOffset(length);
-        if (endTangent != null) {
-          buffer.writeln(
-            '$indent..lineTo(${endTangent.position.dx.toStringAsFixed(1)}, ${endTangent.position.dy.toStringAsFixed(1)})',
-          );
-        }
-
-        if (metric.isClosed) {
-          buffer.writeln('$indent..close()');
-        }
+      if (metric.isClosed) {
+        buffer.writeln('$indent..close()');
       }
     }
     buffer.writeln('$indent;');
+  }
+
+  static List<Offset> _simplifyPathPoints(List<Offset> pts, double epsilon) {
+    if (pts.length < 3 || epsilon <= 0) return pts;
+    double maxDist = 0;
+    int idx = 0;
+    final Offset first = pts.first;
+    final Offset last = pts.last;
+
+    for (int i = 1; i < pts.length - 1; i++) {
+      final double d = _perpDistance(pts[i], first, last);
+      if (d > maxDist) {
+        maxDist = d;
+        idx = i;
+      }
+    }
+
+    if (maxDist > epsilon) {
+      final List<Offset> left = _simplifyPathPoints(
+        pts.sublist(0, idx + 1),
+        epsilon,
+      );
+      final List<Offset> right = _simplifyPathPoints(pts.sublist(idx), epsilon);
+      return [...left.sublist(0, left.length - 1), ...right];
+    }
+    return [first, last];
+  }
+
+  static double _perpDistance(Offset p, Offset a, Offset b) {
+    final double dx = b.dx - a.dx;
+    final double dy = b.dy - a.dy;
+    final double lenSq = dx * dx + dy * dy;
+    if (lenSq == 0) return (p - a).distance;
+    final double num = ((p.dx - a.dx) * dy - (p.dy - a.dy) * dx).abs();
+    return num / math.sqrt(lenSq);
   }
 
   /// Normalizes and transforms an arbitrary string into a valid Dart PascalCase class identifier.
@@ -497,5 +589,40 @@ class DartCodeGenerator {
       result = '${result}Logo';
     }
     return result;
+  }
+
+  static void _serializeObjectSnippet(
+    StringBuffer buffer,
+    CanvasObject obj, {
+    required bool isMultiObject,
+    required String baseIndent,
+  }) {
+    final snippet = obj.toDartCode().trim();
+    if (isMultiObject) {
+      final lines = snippet.split('\n');
+      final String commentLine;
+      final List<String> bodyLines;
+      if (lines.isNotEmpty && lines.first.trim().startsWith('//')) {
+        commentLine = lines.first.trim();
+        bodyLines = lines.skip(1).toList();
+      } else {
+        commentLine = '';
+        bodyLines = lines;
+      }
+      if (commentLine.isNotEmpty) {
+        buffer.writeln('$baseIndent$commentLine');
+      }
+      buffer.writeln('$baseIndent{');
+      for (final line in bodyLines) {
+        buffer.writeln('$baseIndent  $line');
+      }
+      buffer.writeln('$baseIndent}');
+    } else {
+      final indentedSnippet = snippet
+          .split('\n')
+          .map((line) => '$baseIndent$line')
+          .join('\n');
+      buffer.writeln(indentedSnippet);
+    }
   }
 }

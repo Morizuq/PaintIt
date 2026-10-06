@@ -1,7 +1,9 @@
+import 'dart:math' as math;
 import 'dart:ui';
 
 import 'package:paintit/features/canvas_engine/domain/models/canvas_object.dart';
 import 'package:paintit/features/canvas_engine/domain/models/paint_config.dart';
+import 'package:paintit/features/canvas_engine/domain/models/path_command.dart';
 import 'package:flutter/material.dart';
 
 @immutable
@@ -14,6 +16,8 @@ class PathObject implements CanvasObject {
 
   final Path path;
 
+  final List<PathCommand>? commands;
+
   @override
   final PaintConfig paintConfig;
 
@@ -21,6 +25,7 @@ class PathObject implements CanvasObject {
     required this.id,
     required this.position,
     required this.path,
+    this.commands,
     this.paintConfig = const PaintConfig(),
   });
 
@@ -152,51 +157,62 @@ class PathObject implements CanvasObject {
       );
     }
 
-    buffer.writeln(
-      '  ..style = PaintingStyle.${paintConfig.paintingStyle.name}',
-    );
     if (paintConfig.paintingStyle == PaintingStyle.stroke) {
+      buffer.writeln(
+        '  ..style = PaintingStyle.stroke',
+      );
       buffer.writeln('  ..strokeWidth = ${paintConfig.strokeWidth}');
       buffer.writeln('  ..strokeCap = StrokeCap.${paintConfig.strokeCap.name}');
       buffer.writeln(
         '  ..strokeJoin = StrokeJoin.${paintConfig.strokeJoin.name};',
       );
     } else {
-      buffer.writeln(';');
+      buffer.writeln('  ..style = PaintingStyle.fill;');
     }
 
     buffer.writeln('final path = Path()');
     if (path.fillType == PathFillType.evenOdd) {
       buffer.writeln('  ..fillType = PathFillType.evenOdd');
     }
-    final PathMetrics metrics = path.computeMetrics();
-    bool hasCommands = false;
-    const double serializationStep = 3.0;
+    if (commands != null && commands!.isNotEmpty) {
+      PathCommands.writeCascade(buffer, commands!, indent: '  ');
+      buffer.writeln(';');
+    } else {
+      final PathMetrics metrics = path.computeMetrics();
+      bool hasCommands = false;
+      const double serializationStep = 2.0;
 
-    for (final PathMetric metric in metrics) {
-      final double length = metric.length;
-      if (length == 0.0) continue;
+      for (final PathMetric metric in metrics) {
+        final double length = metric.length;
+        if (length == 0.0) continue;
 
-      final Tangent? startTangent = metric.getTangentForOffset(0.0);
-      if (startTangent != null) {
-        buffer.writeln(
-          '  ..moveTo(${startTangent.position.dx.toStringAsFixed(1)}, ${startTangent.position.dy.toStringAsFixed(1)})',
-        );
-        hasCommands = true;
-
-        for (double d = serializationStep; d < length; d += serializationStep) {
+        final List<Offset> rawPoints = [];
+        for (double d = 0.0; d < length; d += serializationStep) {
           final Tangent? tangent = metric.getTangentForOffset(d);
           if (tangent != null) {
-            buffer.writeln(
-              '  ..lineTo(${tangent.position.dx.toStringAsFixed(1)}, ${tangent.position.dy.toStringAsFixed(1)})',
-            );
+            rawPoints.add(tangent.position);
+          }
+        }
+        final Tangent? endTangent = metric.getTangentForOffset(length);
+        if (endTangent != null) {
+          if (rawPoints.isEmpty || (rawPoints.last - endTangent.position).distance > 0.01) {
+            rawPoints.add(endTangent.position);
           }
         }
 
-        final Tangent? endTangent = metric.getTangentForOffset(length);
-        if (endTangent != null) {
+        if (rawPoints.isEmpty) continue;
+
+        final List<Offset> points = _simplifyPathPoints(rawPoints, 0.35);
+        if (points.isEmpty) continue;
+
+        buffer.writeln(
+          '  ..moveTo(${points.first.dx.toStringAsFixed(1)}, ${points.first.dy.toStringAsFixed(1)})',
+        );
+        hasCommands = true;
+
+        for (int i = 1; i < points.length; i++) {
           buffer.writeln(
-            '  ..lineTo(${endTangent.position.dx.toStringAsFixed(1)}, ${endTangent.position.dy.toStringAsFixed(1)})',
+            '  ..lineTo(${points[i].dx.toStringAsFixed(1)}, ${points[i].dy.toStringAsFixed(1)})',
           );
         }
 
@@ -204,16 +220,48 @@ class PathObject implements CanvasObject {
           buffer.writeln('  ..close()');
         }
       }
-    }
 
-    if (!hasCommands) {
-      buffer.writeln(';');
-    } else {
-      buffer.writeln(';');
+      if (!hasCommands) {
+        buffer.writeln(';');
+      } else {
+        buffer.writeln(';');
+      }
     }
     buffer.writeln('canvas.drawPath(path, paint);');
 
     return buffer.toString();
+  }
+
+  static List<Offset> _simplifyPathPoints(List<Offset> pts, double epsilon) {
+    if (pts.length < 3 || epsilon <= 0) return pts;
+    double maxDist = 0;
+    int idx = 0;
+    final Offset first = pts.first;
+    final Offset last = pts.last;
+
+    for (int i = 1; i < pts.length - 1; i++) {
+      final double d = _perpDistance(pts[i], first, last);
+      if (d > maxDist) {
+        maxDist = d;
+        idx = i;
+      }
+    }
+
+    if (maxDist > epsilon) {
+      final List<Offset> left = _simplifyPathPoints(pts.sublist(0, idx + 1), epsilon);
+      final List<Offset> right = _simplifyPathPoints(pts.sublist(idx), epsilon);
+      return [...left.sublist(0, left.length - 1), ...right];
+    }
+    return [first, last];
+  }
+
+  static double _perpDistance(Offset p, Offset a, Offset b) {
+    final double dx = b.dx - a.dx;
+    final double dy = b.dy - a.dy;
+    final double lenSq = dx * dx + dy * dy;
+    if (lenSq == 0) return (p - a).distance;
+    final double num = ((p.dx - a.dx) * dy - (p.dy - a.dy) * dx).abs();
+    return num / math.sqrt(lenSq);
   }
 
   @override
@@ -222,7 +270,11 @@ class PathObject implements CanvasObject {
     if (delta == Offset.zero) {
       return this;
     }
-    return copyWith(position: newPosition, path: path.shift(delta));
+    return copyWith(
+      position: newPosition,
+      path: path.shift(delta),
+      commands: commands?.map((c) => c.mapPoints((o) => o + delta)).toList(),
+    );
   }
 
   @override
@@ -234,12 +286,14 @@ class PathObject implements CanvasObject {
     String? id,
     Offset? position,
     Path? path,
+    List<PathCommand>? commands,
     PaintConfig? paintConfig,
   }) {
     return PathObject(
       id: id ?? this.id,
       position: position ?? this.position,
       path: path ?? this.path,
+      commands: commands ?? this.commands,
       paintConfig: paintConfig ?? this.paintConfig,
     );
   }

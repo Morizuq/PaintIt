@@ -184,9 +184,11 @@ class _CanvasWorkbenchState extends ConsumerState<CanvasWorkbench> {
                     child: CustomPaint(
                       painter: ScenePainter(
                         scene: scene,
-                        hiddenObjectIds: engineState.draftObject != null
-                            ? {engineState.draftObject!.id}
-                            : const {},
+                        hiddenObjectIds: engineState.draftObjects != null
+                            ? engineState.draftObjects!.map((o) => o.id).toSet()
+                            : (engineState.draftObject != null
+                                  ? {engineState.draftObject!.id}
+                                  : const {}),
                       ),
                     ),
                   ),
@@ -198,7 +200,9 @@ class _CanvasWorkbenchState extends ConsumerState<CanvasWorkbench> {
                     child: CustomPaint(
                       painter: OverlayPainter(
                         scene: scene,
+                        draftObjects: engineState.draftObjects,
                         draftObject: engineState.draftObject,
+                        marqueeRect: engineState.marqueeRect,
                       ),
                     ),
                   ),

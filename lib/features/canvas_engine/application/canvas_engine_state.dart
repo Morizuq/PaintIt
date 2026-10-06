@@ -1,3 +1,4 @@
+import 'dart:ui';
 import 'package:flutter/foundation.dart';
 import 'package:paintit/features/canvas_engine/domain/models/canvas_object.dart';
 import 'package:paintit/features/canvas_engine/domain/models/canvas_scene.dart';
@@ -9,9 +10,16 @@ class CanvasEngineState {
   /// The persistent scene graph (objects, viewport, selection).
   final CanvasScene scene;
 
-  /// An optional transient preview object rendered during an active gesture
-  /// (e.g. while dragging to create a rectangle or moving an object).
-  final CanvasObject? draftObject;
+  /// Optional transient preview objects rendered during an active gesture
+  /// (e.g. while dragging to create a shape or moving multiple selected objects).
+  final List<CanvasObject>? draftObjects;
+
+  /// Optional transient selection marquee rectangle in world coordinates.
+  final Rect? marqueeRect;
+
+  /// Convenience getter for single-object draft compatibility.
+  CanvasObject? get draftObject =>
+      draftObjects != null && draftObjects!.isNotEmpty ? draftObjects!.first : null;
 
   /// Whether an undo operation is currently possible.
   final bool canUndo;
@@ -30,18 +38,27 @@ class CanvasEngineState {
 
   const CanvasEngineState({
     this.scene = const CanvasScene(objects: []),
-    this.draftObject,
+    this.draftObjects,
+    CanvasObject? draftObject,
+    this.marqueeRect,
     this.referenceImage,
     this.canUndo = false,
     this.canRedo = false,
     this.undoCount = 0,
     this.redoCount = 0,
-  });
+  }) : assert(
+          draftObjects == null || draftObject == null,
+          'Specify either draftObjects or draftObject, not both.',
+        );
 
   CanvasEngineState copyWith({
     CanvasScene? scene,
+    List<CanvasObject>? draftObjects,
     CanvasObject? draftObject,
     bool clearDraft = false,
+    bool clearDrafts = false,
+    Rect? marqueeRect,
+    bool clearMarquee = false,
     ReferenceImage? referenceImage,
     bool clearReferenceImage = false,
     bool? canUndo,
@@ -49,9 +66,21 @@ class CanvasEngineState {
     int? undoCount,
     int? redoCount,
   }) {
+    final List<CanvasObject>? resolvedDrafts;
+    if (clearDraft || clearDrafts) {
+      resolvedDrafts = null;
+    } else if (draftObjects != null) {
+      resolvedDrafts = draftObjects;
+    } else if (draftObject != null) {
+      resolvedDrafts = [draftObject];
+    } else {
+      resolvedDrafts = this.draftObjects;
+    }
+
     return CanvasEngineState(
       scene: scene ?? this.scene,
-      draftObject: clearDraft ? null : (draftObject ?? this.draftObject),
+      draftObjects: resolvedDrafts,
+      marqueeRect: clearMarquee ? null : (marqueeRect ?? this.marqueeRect),
       referenceImage: clearReferenceImage
           ? null
           : (referenceImage ?? this.referenceImage),
@@ -67,7 +96,8 @@ class CanvasEngineState {
     if (identical(this, other)) return true;
     return other is CanvasEngineState &&
         other.scene == scene &&
-        other.draftObject == draftObject &&
+        listEquals(other.draftObjects, draftObjects) &&
+        other.marqueeRect == marqueeRect &&
         other.referenceImage == referenceImage &&
         other.canUndo == canUndo &&
         other.canRedo == canRedo &&
@@ -78,7 +108,8 @@ class CanvasEngineState {
   @override
   int get hashCode => Object.hash(
         scene,
-        draftObject,
+        draftObjects,
+        marqueeRect,
         referenceImage,
         canUndo,
         canRedo,

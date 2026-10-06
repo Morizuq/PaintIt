@@ -155,5 +155,74 @@ void main() {
       expect(hasRed, isTrue);
       expect(hasWhite, isTrue);
     });
+
+    test('traces diagonal polygon with crisp straight edges and compact vertex count', () async {
+      final recorder = ui.PictureRecorder();
+      final canvas = Canvas(recorder);
+
+      // Dark background (120x120)
+      canvas.drawRect(
+        const Rect.fromLTWH(0, 0, 120, 120),
+        Paint()..color = const Color(0xFF101010),
+      );
+
+      // Solid triangle with slanted diagonal sides
+      final trianglePath = Path()
+        ..moveTo(60, 20)
+        ..lineTo(100, 100)
+        ..lineTo(20, 100)
+        ..close();
+      canvas.drawPath(trianglePath, Paint()..color = const Color(0xFFEA3338));
+
+      final picture = recorder.endRecording();
+      final image = await picture.toImage(120, 120);
+
+      final result = await ImageContourTracer.traceVector(
+        image,
+        tolerance: 0.3,
+        simplificationTolerance: 1.0,
+      );
+
+      expect(result.contourCount, equals(1));
+      // Collinear collapse should have reduced the diagonal staircase to a clean polygon
+      expect(result.vertexCount, lessThanOrEqualTo(8));
+      final bounds = result.path.getBounds();
+      expect((bounds.width - 80).abs(), lessThan(5.0));
+      expect((bounds.height - 80).abs(), lessThan(5.0));
+    });
+
+    test('traces circular asset into smooth closed contour without jagged bulges', () async {
+      final recorder = ui.PictureRecorder();
+      final canvas = Canvas(recorder);
+
+      canvas.drawRect(
+        const Rect.fromLTWH(0, 0, 120, 120),
+        Paint()..color = Colors.white,
+      );
+
+      // Black circle
+      canvas.drawCircle(
+        const Offset(60, 60),
+        35.0,
+        Paint()..color = Colors.black,
+      );
+
+      final picture = recorder.endRecording();
+      final image = await picture.toImage(120, 120);
+
+      final result = await ImageContourTracer.traceVector(
+        image,
+        tolerance: 0.3,
+        simplificationTolerance: 1.0,
+      );
+
+      expect(result.contourCount, equals(1));
+      final bounds = result.path.getBounds();
+      // Center of bounds should be near (60, 60)
+      expect((bounds.center.dx - 60).abs(), lessThan(2.0));
+      expect((bounds.center.dy - 60).abs(), lessThan(2.0));
+      // Bounding box aspect ratio should be nearly 1.0 (circular, no asymmetrical bulging)
+      expect((bounds.width / bounds.height - 1.0).abs(), lessThan(0.08));
+    });
   });
 }

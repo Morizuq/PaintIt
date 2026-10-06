@@ -13,6 +13,7 @@ import 'package:paintit/features/canvas_engine/application/image_contour_tracer.
 import 'package:paintit/features/canvas_engine/application/tool_controller.dart';
 import 'package:paintit/features/canvas_engine/domain/commands/add_object_command.dart';
 import 'package:paintit/features/canvas_engine/domain/models/paint_config.dart';
+import 'package:paintit/features/canvas_engine/domain/models/path_command.dart';
 import 'package:paintit/features/canvas_engine/domain/models/primitives/path_object.dart';
 import 'package:paintit/features/canvas_engine/domain/models/reference_image.dart';
 import 'package:paintit/features/canvas_engine/domain/tools/polygon_tool.dart';
@@ -67,6 +68,7 @@ class _ImageUploadModalState extends ConsumerState<ImageUploadModal>
   // ── Trace state ──────────────────────────────────────────────────────────────
   Path? _tracedPath;
   List<TracedColorLayer> _tracedLayers = [];
+  List<PathCommand> _tracedCommands = [];
   Color _dominantColor = const Color(0xFFEA3338);
   Color _vectorColor = const Color(0xFFEA3338);
   int _vertexCount = 0;
@@ -80,7 +82,7 @@ class _ImageUploadModalState extends ConsumerState<ImageUploadModal>
   // tolerance = fraction of max RGB Euclidean distance (441.7).
   // Lower = stricter (only very-similar-to-background pixels are removed).
   double _tolerance = 0.30;
-  double _simplification = 1.0;
+  double _simplification = 0.25;
   bool _invert = false;
   bool _hollowInteriorHoles = true;
 
@@ -128,6 +130,7 @@ class _ImageUploadModalState extends ConsumerState<ImageUploadModal>
       _removedBgImage = null;
       _tracedPath = null;
       _tracedLayers = [];
+      _tracedCommands = [];
       _cropRect = const Rect.fromLTWH(0, 0, 1, 1);
       _showCropOverlay = false;
     });
@@ -179,6 +182,7 @@ class _ImageUploadModalState extends ConsumerState<ImageUploadModal>
       _removedBgImage = null;
       _tracedPath = null;
       _tracedLayers = [];
+      _tracedCommands = [];
     });
 
     try {
@@ -213,6 +217,7 @@ class _ImageUploadModalState extends ConsumerState<ImageUploadModal>
           _removedBgImage = result.$1;
           _tracedPath = result.$2.path;
           _tracedLayers = result.$2.layers;
+          _tracedCommands = result.$2.commands;
           _dominantColor = result.$2.dominantColor;
           _vectorColor = result.$2.dominantColor;
           _vertexCount = result.$2.vertexCount;
@@ -239,7 +244,7 @@ class _ImageUploadModalState extends ConsumerState<ImageUploadModal>
     final toolCtrl = ref.read(toolControllerProvider.notifier);
     final scene = ref.read(canvasControllerProvider).scene;
 
-    final Rect bounds = _tracedPath!.getBounds();
+    final Rect bounds = PathCommands.bounds(_tracedCommands);
     if (bounds.width <= 0 || bounds.height <= 0) return;
 
     final Offset worldCenter = scene.viewport.screenToWorld(
@@ -247,14 +252,12 @@ class _ImageUploadModalState extends ConsumerState<ImageUploadModal>
     );
 
     final double scale = 160.0 / math.max(bounds.width, bounds.height);
-    final Matrix4 m =
-        Matrix4.translationValues(
-            worldCenter.dx - (bounds.width * scale) / 2,
-            worldCenter.dy - (bounds.height * scale) / 2,
-            0,
-          )
-          ..multiply(Matrix4.diagonal3Values(scale, scale, 1.0))
-          ..multiply(Matrix4.translationValues(-bounds.left, -bounds.top, 0));
+    final double tx = worldCenter.dx - (bounds.width * scale) / 2;
+    final double ty = worldCenter.dy - (bounds.height * scale) / 2;
+    Offset mapPt(Offset o) =>
+        Offset((o.dx - bounds.left) * scale + tx, (o.dy - bounds.top) * scale + ty);
+    List<PathCommand> mapCmds(List<PathCommand> c) =>
+        c.map((e) => e.mapPoints(mapPt)).toList();
 
     final String baseName = DartCodeGenerator.sanitizeClassName(
       _vectorNameController.text.trim().isNotEmpty
@@ -266,12 +269,14 @@ class _ImageUploadModalState extends ConsumerState<ImageUploadModal>
       final Set<String> insertedIds = {};
       for (int i = 0; i < _tracedLayers.length; i++) {
         final layer = _tracedLayers[i];
-        final Path centeredLayer = layer.path.transform(m.storage);
+        final cmds = mapCmds(layer.commands);
+        final Path centeredLayer = PathCommands.toPath(cmds);
         final String layerId = '${baseName}_layer_$i';
         final pathObject = PathObject(
           id: layerId,
           position: centeredLayer.getBounds().topLeft,
           path: centeredLayer,
+          commands: cmds,
           paintConfig: PaintConfig(
             color: layer.color,
             paintingStyle: PaintingStyle.fill,
@@ -282,12 +287,14 @@ class _ImageUploadModalState extends ConsumerState<ImageUploadModal>
       }
       controller.setSelectedIds(insertedIds);
     } else {
-      final Path centered = _tracedPath!.transform(m.storage);
+      final cmds = mapCmds(_tracedCommands);
+      final Path centered = PathCommands.toPath(cmds);
       final String id = baseName;
       final pathObject = PathObject(
         id: id,
         position: centered.getBounds().topLeft,
         path: centered,
+        commands: cmds,
         paintConfig: PaintConfig(
           color: _vectorColor,
           paintingStyle: PaintingStyle.fill,
@@ -1262,13 +1269,13 @@ class _ImageUploadModalState extends ConsumerState<ImageUploadModal>
         const SizedBox(height: 10),
 
         _buildSlider(
-          label: 'Path Simplification (RDP)',
+          label: 'Curve fit tolerance',
           hint:
-              'Lower = higher fidelity (smooth typography). Higher = fewer vertices.',
+              'Lower = tighter fit, more curve segments. 0.25 is a good default.',
           value: _simplification,
-          min: 0.2,
-          max: 4.0,
-          displayValue: '${_simplification.toStringAsFixed(1)}px',
+          min: 0.05,
+          max: 2.0,
+          displayValue: '${_simplification.toStringAsFixed(2)}px',
           accent: accent,
           onChanged: (val) {
             setState(() {
@@ -1639,7 +1646,7 @@ class _ImageUploadModalState extends ConsumerState<ImageUploadModal>
 
   String _generateCurrentPathCode() {
     if (_tracedPath == null) return '// No vector path extracted yet';
-    final Rect bounds = _tracedPath!.getBounds();
+    final Rect bounds = PathCommands.bounds(_tracedCommands);
 
     final List<VectorLayerDescriptor> descriptors = [];
     if (_tracedLayers.length > 1) {
@@ -1648,6 +1655,7 @@ class _ImageUploadModalState extends ConsumerState<ImageUploadModal>
         descriptors.add(
           VectorLayerDescriptor(
             path: layer.path,
+            commands: layer.commands,
             color: layer.color,
             name: 'Layer ${i + 1}',
           ),
@@ -1657,6 +1665,7 @@ class _ImageUploadModalState extends ConsumerState<ImageUploadModal>
       descriptors.add(
         VectorLayerDescriptor(
           path: _tracedPath!,
+          commands: _tracedCommands,
           color: _vectorColor,
           name: 'Vector Path',
         ),

@@ -26,6 +26,9 @@ class MockToolContext implements CanvasToolContext {
   CanvasObject? currentDraftObject;
   Set<String> lastSelectedIds = {};
 
+  List<CanvasObject>? currentDraftObjects;
+  Rect? currentMarqueeRect;
+
   MockToolContext({required this.currentScene});
 
   @override
@@ -37,6 +40,18 @@ class MockToolContext implements CanvasToolContext {
   @override
   void setDraftObject(CanvasObject? draft) {
     currentDraftObject = draft;
+    currentDraftObjects = draft != null ? [draft] : null;
+  }
+
+  @override
+  void setDraftObjects(List<CanvasObject>? drafts) {
+    currentDraftObjects = drafts;
+    currentDraftObject = drafts?.isNotEmpty == true ? drafts!.first : null;
+  }
+
+  @override
+  void setMarqueeRect(Rect? rect) {
+    currentMarqueeRect = rect;
   }
 
   @override
@@ -145,6 +160,52 @@ void main() {
           context.currentScene.objects.firstWhere((o) => o.id == 'r1') as RectangleObject;
       expect(resizedRect.size.width, 150.0);
       expect(resizedRect.size.height, 150.0);
+    });
+
+    test('dragging one of multiple selected objects moves ALL selected objects simultaneously', () {
+      final multiSelectedScene = initialScene.copyWith(selectedIds: {'r1', 'c1'});
+      final context = MockToolContext(currentScene: multiSelectedScene);
+      final tool = SelectTool();
+
+      // Click on rect1 (r1 is at 10,10, circle c1 is at 300,300)
+      tool.onPointerDown(const Offset(50, 50), context);
+      expect(context.currentScene.selectedIds, {'r1', 'c1'});
+
+      // Drag by delta (40, 30)
+      tool.onPointerMove(const Offset(90, 80), context);
+
+      // Verify drafts were generated for BOTH objects
+      expect(context.currentDraftObjects?.length, 2);
+      final draftR1 = context.currentDraftObjects!.firstWhere((o) => o.id == 'r1');
+      final draftC1 = context.currentDraftObjects!.firstWhere((o) => o.id == 'c1');
+      expect(draftR1.position, const Offset(50, 40)); // 10+40, 10+30
+      expect(draftC1.position, const Offset(340, 330)); // 300+40, 300+30
+
+      // Pointer up commits MoveObjectsCommand for both
+      tool.onPointerUp(const Offset(90, 80), context);
+      expect(context.lastExecutedCommand, isA<MoveObjectsCommand>());
+      final movedR1 = context.currentScene.objects.firstWhere((o) => o.id == 'r1');
+      final movedC1 = context.currentScene.objects.firstWhere((o) => o.id == 'c1');
+      expect(movedR1.position, const Offset(50, 40));
+      expect(movedC1.position, const Offset(340, 330));
+    });
+
+    test('dragging on empty canvas activates marquee selection enclosing objects', () {
+      final context = MockToolContext(currentScene: initialScene);
+      final tool = SelectTool();
+
+      // Drag marquee from (0, 0) to (150, 150), which fully encloses rect1 (10,10 to 110,110)
+      tool.onPointerDown(const Offset(0, 0), context);
+      tool.onPointerMove(const Offset(150, 150), context);
+
+      expect(context.currentMarqueeRect, const Rect.fromLTRB(0, 0, 150, 150));
+      expect(context.currentScene.selectedIds, contains('r1'));
+      expect(context.currentScene.selectedIds, isNot(contains('c1')));
+
+      // Release marquee
+      tool.onPointerUp(const Offset(150, 150), context);
+      expect(context.currentMarqueeRect, isNull);
+      expect(context.currentScene.selectedIds, {'r1'});
     });
   });
 

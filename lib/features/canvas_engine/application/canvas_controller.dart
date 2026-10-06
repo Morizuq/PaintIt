@@ -41,9 +41,22 @@ class CanvasController extends Notifier<CanvasEngineState>
 
   @override
   void setDraftObject(CanvasObject? draft) {
+    setDraftObjects(draft != null ? [draft] : null);
+  }
+
+  @override
+  void setDraftObjects(List<CanvasObject>? drafts) {
     state = state.copyWith(
-      draftObject: draft,
-      clearDraft: draft == null,
+      draftObjects: drafts,
+      clearDrafts: drafts == null,
+    );
+  }
+
+  @override
+  void setMarqueeRect(Rect? rect) {
+    state = state.copyWith(
+      marqueeRect: rect,
+      clearMarquee: rect == null,
     );
   }
 

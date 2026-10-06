@@ -125,7 +125,7 @@ void main() {
         // Must find Tab 1 controls
         expect(find.text('Vector Conversion'), findsOneWidget);
         expect(find.text('Tolerance'), findsOneWidget);
-        expect(find.text('Path Simplification (RDP)'), findsOneWidget);
+        expect(find.text('Curve fit tolerance'), findsOneWidget);
         expect(find.text('Cut out interior holes (letters, counters)'), findsOneWidget);
         expect(find.text('Lightbox (Pen Tool)'), findsOneWidget);
 

@@ -30,7 +30,9 @@ class _CodegenModalState extends ConsumerState<CodegenModal> {
 
   late final TextEditingController _classNameController;
   VectorExportFormat _exportFormat = VectorExportFormat.fullWidget;
-  String _selectedScope = 'all'; // 'all', 'selected', or object ID
+  String _selectedScope = 'all'; // 'all', 'selected', 'custom', or object ID
+  Set<String> _customLayerIds = {};
+  bool _layerTrayExpanded = false;
   bool _userEditedName = false;
 
   @override
@@ -41,12 +43,14 @@ class _CodegenModalState extends ConsumerState<CodegenModal> {
 
     if (scene.selectedIds.isNotEmpty) {
       _selectedScope = 'selected';
+      _customLayerIds = Set<String>.from(scene.selectedIds);
       final firstObj = scene.selectedObject;
       if (firstObj != null) {
         defaultName = DartCodeGenerator.sanitizeClassName(firstObj.id);
       }
     } else {
       _selectedScope = 'all';
+      _customLayerIds = scene.objects.map((o) => o.id).toSet();
       defaultName = 'PaintItSceneWidget';
     }
 
@@ -74,7 +78,12 @@ class _CodegenModalState extends ConsumerState<CodegenModal> {
     List<CanvasObject> allObjects,
     Set<String> selectedIds,
   ) {
-    if (_selectedScope == 'all') {
+    if (_selectedScope == 'custom') {
+      final custom = allObjects
+          .where((o) => _customLayerIds.contains(o.id))
+          .toList();
+      return custom;
+    } else if (_selectedScope == 'all') {
       return allObjects;
     } else if (_selectedScope == 'selected') {
       final selected = allObjects
@@ -95,6 +104,7 @@ class _CodegenModalState extends ConsumerState<CodegenModal> {
     if (_selectedScope == 'selected') {
       return selectedIds.isNotEmpty ? 'selected' : 'all';
     }
+    if (_selectedScope == 'custom') return 'custom';
     final exists = allObjects.any((o) => o.id == _selectedScope);
     return exists ? _selectedScope : 'all';
   }
@@ -444,11 +454,27 @@ class _CodegenModalState extends ConsumerState<CodegenModal> {
                                   ),
                                   const SizedBox(width: 6),
                                   Text(
-                                    'Selected (${scene.selectedIds.length})',
+                                    'Canvas Selection (${scene.selectedIds.length})',
                                   ),
                                 ],
                               ),
                             ),
+                          DropdownMenuItem(
+                            value: 'custom',
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(
+                                  Icons.tune_rounded,
+                                  size: 14,
+                                ),
+                                const SizedBox(width: 6),
+                                Text(
+                                  'Custom Layers (${_customLayerIds.length})',
+                                ),
+                              ],
+                            ),
+                          ),
                           for (final obj in scene.objects)
                             DropdownMenuItem(
                               value: obj.id,
@@ -464,35 +490,103 @@ class _CodegenModalState extends ConsumerState<CodegenModal> {
                               ),
                             ),
                         ],
-                        onChanged: (newScope) {
-                          if (newScope == null) return;
-                          setState(() {
-                            _selectedScope = newScope;
-                            if (!_userEditedName) {
-                              if (newScope == 'all') {
-                                _classNameController.text =
-                                    'PaintItSceneWidget';
-                              } else if (newScope == 'selected') {
-                                final first = scene.objects.firstWhere(
-                                  (o) => scene.selectedIds.contains(o.id),
-                                  orElse: () => scene.objects.first,
-                                );
-                                _classNameController.text =
-                                    DartCodeGenerator.sanitizeClassName(
-                                      first.id,
-                                    );
-                              } else {
-                                _classNameController.text =
-                                    DartCodeGenerator.sanitizeClassName(
-                                      newScope,
-                                    );
+                          onChanged: (newScope) {
+                            if (newScope == null) return;
+                            setState(() {
+                              _selectedScope = newScope;
+                              if (newScope == 'custom') {
+                                _layerTrayExpanded = true;
                               }
-                            }
-                          });
-                        },
+                              if (!_userEditedName) {
+                                if (newScope == 'all') {
+                                  _classNameController.text =
+                                      'PaintItSceneWidget';
+                                } else if (newScope == 'selected') {
+                                  final first = scene.objects.firstWhere(
+                                    (o) => scene.selectedIds.contains(o.id),
+                                    orElse: () => scene.objects.first,
+                                  );
+                                  _classNameController.text =
+                                      DartCodeGenerator.sanitizeClassName(
+                                        first.id,
+                                      );
+                                } else if (newScope == 'custom') {
+                                  _classNameController.text = 'CustomVectorGraphic';
+                                } else {
+                                  _classNameController.text =
+                                      DartCodeGenerator.sanitizeClassName(
+                                        newScope,
+                                      );
+                                }
+                              }
+                            });
+                          },
+                        ),
                       ),
                     ),
-                  ),
+                    const SizedBox(width: 12),
+
+                    // Layers selector toggle button
+                    InkWell(
+                      onTap: () {
+                        setState(() {
+                          _layerTrayExpanded = !_layerTrayExpanded;
+                          if (_layerTrayExpanded && _selectedScope != 'custom') {
+                            _selectedScope = 'custom';
+                            if (_customLayerIds.isEmpty) {
+                              _customLayerIds = targetObjects.map((o) => o.id).toSet();
+                            }
+                          }
+                        });
+                      },
+                      borderRadius: BorderRadius.circular(8),
+                      child: Container(
+                        height: 38,
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                        decoration: BoxDecoration(
+                          color: _layerTrayExpanded
+                              ? accent.withValues(alpha: 0.15)
+                              : (isDark
+                                  ? const Color(0xFF0D1117)
+                                  : const Color(0xFFFFFFFF)),
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(
+                            color: _layerTrayExpanded ? accent : borderColor,
+                          ),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.layers_outlined,
+                              size: 15,
+                              color: _layerTrayExpanded
+                                  ? (isDark ? accent : const Color(0xFF1E8E3E))
+                                  : (isDark ? Colors.white70 : Colors.black87),
+                            ),
+                            const SizedBox(width: 6),
+                            Text(
+                              'Pick Layers (${targetObjects.length}/${scene.objects.length})',
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w600,
+                                color: _layerTrayExpanded
+                                    ? (isDark ? accent : const Color(0xFF1E8E3E))
+                                    : (isDark ? Colors.white70 : Colors.black87),
+                              ),
+                            ),
+                            const SizedBox(width: 4),
+                            Icon(
+                              _layerTrayExpanded
+                                  ? Icons.expand_less_rounded
+                                  : Icons.expand_more_rounded,
+                              size: 16,
+                              color: isDark ? Colors.white60 : Colors.black54,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
                   const SizedBox(width: 14),
 
                   // Format selector chips
@@ -526,6 +620,158 @@ class _CodegenModalState extends ConsumerState<CodegenModal> {
             ),
           ),
 
+          // Interactive Layer Selection Tray (Figma-style)
+          if (_layerTrayExpanded)
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              decoration: BoxDecoration(
+                color: isDark ? const Color(0xFF161B22) : const Color(0xFFF6F8FA),
+                border: Border(
+                  bottom: BorderSide(color: borderColor),
+                ),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(
+                    children: [
+                      Text(
+                        'SELECT LAYERS TO EXPORT',
+                        style: TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 0.8,
+                          color: isDark ? Colors.white54 : Colors.black45,
+                        ),
+                      ),
+                      const Spacer(),
+                      GestureDetector(
+                        onTap: () {
+                          setState(() {
+                            _customLayerIds = scene.objects.map((o) => o.id).toSet();
+                            _selectedScope = 'custom';
+                          });
+                        },
+                        child: Text(
+                          'Select All',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            color: isDark ? accent : const Color(0xFF1E8E3E),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      GestureDetector(
+                        onTap: () {
+                          setState(() {
+                            _customLayerIds = {};
+                            _selectedScope = 'custom';
+                          });
+                        },
+                        child: Text(
+                          'Clear All',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                            color: isDark ? Colors.white54 : Colors.black45,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: [
+                        for (final obj in scene.objects) ...[
+                          GestureDetector(
+                            onTap: () {
+                              setState(() {
+                                final updated = Set<String>.from(_customLayerIds);
+                                if (updated.contains(obj.id)) {
+                                  updated.remove(obj.id);
+                                } else {
+                                  updated.add(obj.id);
+                                }
+                                _customLayerIds = updated;
+                                _selectedScope = 'custom';
+                              });
+                            },
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 6,
+                              ),
+                              decoration: BoxDecoration(
+                                color: _customLayerIds.contains(obj.id)
+                                    ? (isDark
+                                        ? const Color(0xFF21262D)
+                                        : Colors.white)
+                                    : Colors.transparent,
+                                borderRadius: BorderRadius.circular(6),
+                                border: Border.all(
+                                  color: _customLayerIds.contains(obj.id)
+                                      ? accent
+                                      : (isDark ? Colors.white12 : Colors.black12),
+                                  width: _customLayerIds.contains(obj.id) ? 1.5 : 1.0,
+                                ),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    _customLayerIds.contains(obj.id)
+                                        ? Icons.check_box_rounded
+                                        : Icons.check_box_outline_blank_rounded,
+                                    size: 14,
+                                    color: _customLayerIds.contains(obj.id)
+                                        ? (isDark ? accent : const Color(0xFF1E8E3E))
+                                        : (isDark ? Colors.white38 : Colors.black38),
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Container(
+                                    width: 10,
+                                    height: 10,
+                                    decoration: BoxDecoration(
+                                      color: obj.paintConfig.color,
+                                      shape: BoxShape.circle,
+                                      border: Border.all(
+                                        color: Colors.white24,
+                                        width: 0.5,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Text(
+                                    obj.id,
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      fontFamily: 'monospace',
+                                      fontWeight: _customLayerIds.contains(obj.id)
+                                          ? FontWeight.w700
+                                          : FontWeight.w500,
+                                      color: isDark
+                                          ? Colors.white
+                                          : const Color(0xFF24292F),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                        ],
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+
           // Scope Context / Explanation Banner
           Container(
             width: double.infinity,
@@ -538,7 +784,9 @@ class _CodegenModalState extends ConsumerState<CodegenModal> {
                       ? Icons.auto_awesome_mosaic_outlined
                       : (_selectedScope == 'selected'
                             ? Icons.checklist_rtl_rounded
-                            : Icons.filter_center_focus_rounded),
+                            : (_selectedScope == 'custom'
+                                  ? Icons.layers_rounded
+                                  : Icons.filter_center_focus_rounded)),
                   size: 13,
                   color: isDark ? accent : const Color(0xFF1E8E3E),
                 ),
@@ -549,7 +797,9 @@ class _CodegenModalState extends ConsumerState<CodegenModal> {
                         ? 'Composite Scene: Combining all ${scene.objects.length} canvas objects into one unified Flutter widget.'
                         : (_selectedScope == 'selected'
                               ? 'Selection Scope: Bundling ${scene.selectedIds.length} selected objects with a shared viewBox.'
-                              : 'Single Vector Isolation: Exporting only "$_selectedScope" with its own auto-scaling viewBox.'),
+                              : (_selectedScope == 'custom'
+                                    ? 'Custom Layer Selection: Bundled ${targetObjects.length} of ${scene.objects.length} layers into this export.'
+                                    : 'Single Vector Isolation: Exporting only "$_selectedScope" with its own auto-scaling viewBox.')),
                     style: TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.w500,
