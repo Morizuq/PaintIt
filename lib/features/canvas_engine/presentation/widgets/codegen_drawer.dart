@@ -3,11 +3,17 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:paintit/features/canvas_engine/application/canvas_controller.dart';
+import 'package:paintit/features/canvas_engine/application/canvas_file_saver.dart';
 import 'package:paintit/features/canvas_engine/application/dart_code_generator.dart';
 import 'package:paintit/features/canvas_engine/domain/models/canvas_object.dart';
+import 'package:paintit/features/canvas_engine/presentation/widgets/export_tabs/png_export_view.dart';
+import 'package:paintit/features/canvas_engine/presentation/widgets/export_tabs/svg_export_view.dart';
 import 'syntax_highlighter.dart';
 
-/// Modal sheet presenting generated Flutter CustomPainter code inside a modern IDE editor UI.
+/// Target export categories supported in the PaintIt Studio.
+enum ExportTargetCategory { flutterCode, svgVector, pngRaster }
+
+/// Modal sheet presenting generated Flutter CustomPainter code, SVG vector, or raster PNG.
 class CodegenModal extends ConsumerStatefulWidget {
   const CodegenModal({super.key});
 
@@ -26,8 +32,10 @@ class CodegenModal extends ConsumerStatefulWidget {
 
 class _CodegenModalState extends ConsumerState<CodegenModal> {
   bool _copied = false;
+  bool _dartDownloadSuccess = false;
   double _fontSize = 12.5;
 
+  ExportTargetCategory _activeCategory = ExportTargetCategory.flutterCode;
   late final TextEditingController _classNameController;
   VectorExportFormat _exportFormat = VectorExportFormat.fullWidget;
   String _selectedScope = 'all'; // 'all', 'selected', 'custom', or object ID
@@ -107,6 +115,63 @@ class _CodegenModalState extends ConsumerState<CodegenModal> {
     if (_selectedScope == 'custom') return 'custom';
     final exists = allObjects.any((o) => o.id == _selectedScope);
     return exists ? _selectedScope : 'all';
+  }
+
+  Widget _buildCategoryTab({
+    required ExportTargetCategory category,
+    required String label,
+    required String extension,
+    required IconData icon,
+    required Color accent,
+    required bool isDark,
+    required Color borderColor,
+    required Color editorBg,
+  }) {
+    final bool active = _activeCategory == category;
+    return GestureDetector(
+      onTap: () => setState(() => _activeCategory = category),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        margin: const EdgeInsets.only(right: 6),
+        decoration: BoxDecoration(
+          color: active ? editorBg : Colors.transparent,
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(8)),
+          border: Border.all(
+            color: active ? borderColor : Colors.transparent,
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              icon,
+              size: 14,
+              color: active ? accent : (isDark ? Colors.white60 : Colors.black54),
+            ),
+            const SizedBox(width: 6),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+                color: active
+                    ? (isDark ? const Color(0xFFC9D1D9) : const Color(0xFF24292F))
+                    : (isDark ? Colors.white54 : Colors.black45),
+              ),
+            ),
+            const SizedBox(width: 4),
+            Text(
+              extension,
+              style: TextStyle(
+                fontSize: 10,
+                fontFamily: 'monospace',
+                color: active ? accent : (isDark ? Colors.white38 : Colors.black38),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   Widget _buildFormatChip(
@@ -215,107 +280,149 @@ class _CodegenModalState extends ConsumerState<CodegenModal> {
               scrollDirection: Axis.horizontal,
               child: Row(
                 children: [
-                  // IDE Tab indicator
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 6,
-                    ),
-                    decoration: BoxDecoration(
-                      color: editorBg,
-                      borderRadius: const BorderRadius.vertical(
-                        top: Radius.circular(8),
-                      ),
-                      border: Border.all(color: borderColor),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(
-                          Icons.flutter_dash,
-                          size: 14,
-                          color: Color(0xFF02569B),
-                        ),
-                        const SizedBox(width: 8),
-                        Text(
-                          tabFileName,
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            fontFamily: 'monospace',
-                            color: isDark
-                                ? const Color(0xFFC9D1D9)
-                                : const Color(0xFF24292F),
-                          ),
-                        ),
-                      ],
-                    ),
+                  // Category Tabs: Flutter, SVG, PNG
+                  _buildCategoryTab(
+                    category: ExportTargetCategory.flutterCode,
+                    label: 'Flutter Code',
+                    extension: '.dart',
+                    icon: Icons.flutter_dash,
+                    accent: accent,
+                    isDark: isDark,
+                    borderColor: borderColor,
+                    editorBg: editorBg,
                   ),
-                  const SizedBox(width: 16),
+                  _buildCategoryTab(
+                    category: ExportTargetCategory.svgVector,
+                    label: 'Vector SVG',
+                    extension: '.svg',
+                    icon: Icons.polyline_rounded,
+                    accent: accent,
+                    isDark: isDark,
+                    borderColor: borderColor,
+                    editorBg: editorBg,
+                  ),
+                  _buildCategoryTab(
+                    category: ExportTargetCategory.pngRaster,
+                    label: 'Raster PNG',
+                    extension: '.png',
+                    icon: Icons.image_rounded,
+                    accent: accent,
+                    isDark: isDark,
+                    borderColor: borderColor,
+                    editorBg: editorBg,
+                  ),
+                  const SizedBox(width: 12),
 
-                  // Font size adjustments
-                  IconButton(
-                    tooltip: 'Decrease font size',
-                    icon: const Icon(Icons.remove_rounded, size: 16),
-                    onPressed: () {
-                      if (_fontSize > 10.0) {
-                        setState(() => _fontSize -= 1.0);
-                      }
-                    },
-                  ),
-                  Text(
-                    '${_fontSize.toInt()}pt',
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontFamily: 'monospace',
-                      color: lineNumberColor,
+                  if (_activeCategory == ExportTargetCategory.flutterCode) ...[
+                    // Font size adjustments
+                    IconButton(
+                      tooltip: 'Decrease font size',
+                      icon: const Icon(Icons.remove_rounded, size: 16),
+                      onPressed: () {
+                        if (_fontSize > 10.0) {
+                          setState(() => _fontSize -= 1.0);
+                        }
+                      },
                     ),
-                  ),
-                  IconButton(
-                    tooltip: 'Increase font size',
-                    icon: const Icon(Icons.add_rounded, size: 16),
-                    onPressed: () {
-                      if (_fontSize < 20.0) {
-                        setState(() => _fontSize += 1.0);
-                      }
-                    },
-                  ),
-                  const SizedBox(width: 8),
+                    Text(
+                      '${_fontSize.toInt()}pt',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontFamily: 'monospace',
+                        color: lineNumberColor,
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Increase font size',
+                      icon: const Icon(Icons.add_rounded, size: 16),
+                      onPressed: () {
+                        if (_fontSize < 20.0) {
+                          setState(() => _fontSize += 1.0);
+                        }
+                      },
+                    ),
+                    const SizedBox(width: 8),
 
-                  // Copy button
-                  ElevatedButton.icon(
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: accent,
-                      foregroundColor: const Color(0xFF0B0C0F),
-                      elevation: 0,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 8,
+                    // Copy button
+                    OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: isDark ? Colors.white : Colors.black87,
+                        side: BorderSide(color: borderColor),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 8,
+                        ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(8),
+                        ),
                       ),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(8),
+                      icon: Icon(
+                        _copied ? Icons.check_circle : Icons.copy_rounded,
+                        size: 14,
                       ),
-                    ),
-                    icon: Icon(
-                      _copied ? Icons.check_circle : Icons.copy_rounded,
-                      size: 14,
-                    ),
-                    label: Text(
-                      _copied ? 'Copied to Clipboard!' : 'Copy Dart Code',
-                      style: const TextStyle(
-                        fontWeight: FontWeight.w700,
-                        fontSize: 11.5,
+                      label: Text(
+                        _copied ? 'Copied to Clipboard!' : 'Copy Dart Code',
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w600,
+                          fontSize: 11.5,
+                        ),
                       ),
+                      onPressed: () async {
+                        await Clipboard.setData(ClipboardData(text: dartCode));
+                        setState(() => _copied = true);
+                        await Future.delayed(const Duration(seconds: 2));
+                        if (mounted) {
+                          setState(() => _copied = false);
+                        }
+                      },
                     ),
-                    onPressed: () async {
-                      await Clipboard.setData(ClipboardData(text: dartCode));
-                      setState(() => _copied = true);
-                      await Future.delayed(const Duration(seconds: 2));
-                      if (mounted) {
-                        setState(() => _copied = false);
-                      }
-                    },
-                  ),
+                    const SizedBox(width: 8),
+
+                    // Download .dart button
+                    ElevatedButton.icon(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: accent,
+                        foregroundColor: const Color(0xFF0B0C0F),
+                        elevation: 0,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 8,
+                        ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                      ),
+                      icon: Icon(
+                        _dartDownloadSuccess
+                            ? Icons.check_circle
+                            : Icons.download_rounded,
+                        size: 14,
+                      ),
+                      label: Text(
+                        _dartDownloadSuccess
+                            ? 'Downloaded!'
+                            : 'Download .dart',
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w700,
+                          fontSize: 11.5,
+                        ),
+                      ),
+                      onPressed: () async {
+                        final ok = await CanvasFileSaver.saveTextFile(
+                          fileName: tabFileName,
+                          content: dartCode,
+                          dialogTitle: 'Export Flutter Code',
+                        );
+                        if (ok && mounted) {
+                          setState(() => _dartDownloadSuccess = true);
+                          await Future.delayed(const Duration(seconds: 2));
+                          if (mounted) {
+                            setState(() => _dartDownloadSuccess = false);
+                          }
+                        }
+                      },
+                    ),
+                  ],
                 ],
               ),
             ),
@@ -589,32 +696,56 @@ class _CodegenModalState extends ConsumerState<CodegenModal> {
                     ),
                   const SizedBox(width: 14),
 
-                  // Format selector chips
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      _buildFormatChip(
-                        'Full Widget',
-                        VectorExportFormat.fullWidget,
-                        accent,
-                        isDark,
+                  if (_activeCategory == ExportTargetCategory.flutterCode)
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        _buildFormatChip(
+                          'Full Widget',
+                          VectorExportFormat.fullWidget,
+                          accent,
+                          isDark,
+                        ),
+                        const SizedBox(width: 4),
+                        _buildFormatChip(
+                          'CustomPainter',
+                          VectorExportFormat.customPainter,
+                          accent,
+                          isDark,
+                        ),
+                        const SizedBox(width: 4),
+                        _buildFormatChip(
+                          'Raw Paint',
+                          VectorExportFormat.rawSnippet,
+                          accent,
+                          isDark,
+                        ),
+                      ],
+                    )
+                  else
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 6,
                       ),
-                      const SizedBox(width: 4),
-                      _buildFormatChip(
-                        'CustomPainter',
-                        VectorExportFormat.customPainter,
-                        accent,
-                        isDark,
+                      decoration: BoxDecoration(
+                        color: accent.withValues(alpha: 0.15),
+                        borderRadius: BorderRadius.circular(6),
+                        border: Border.all(
+                          color: accent.withValues(alpha: 0.4),
+                        ),
                       ),
-                      const SizedBox(width: 4),
-                      _buildFormatChip(
-                        'Raw Paint',
-                        VectorExportFormat.rawSnippet,
-                        accent,
-                        isDark,
+                      child: Text(
+                        _activeCategory == ExportTargetCategory.svgVector
+                            ? 'W3C SVG Vector'
+                            : 'Raster PNG (Lossless)',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                          color: isDark ? accent : const Color(0xFF1E8E3E),
+                        ),
                       ),
-                    ],
-                  ),
+                    ),
                 ],
               ),
             ),
@@ -812,8 +943,9 @@ class _CodegenModalState extends ConsumerState<CodegenModal> {
             ),
           ),
 
-          // Code Editor Area with Line Number Gutter
-          Expanded(
+          if (_activeCategory == ExportTargetCategory.flutterCode)
+            // Code Editor Area with Line Number Gutter
+            Expanded(
             child: Container(
               margin: const EdgeInsets.fromLTRB(16, 0, 16, 16),
               decoration: BoxDecoration(
@@ -884,9 +1016,25 @@ class _CodegenModalState extends ConsumerState<CodegenModal> {
                 ),
               ),
             ),
+          )
+        else if (_activeCategory == ExportTargetCategory.svgVector)
+          Expanded(
+            child: SvgExportView(
+              scene: scene,
+              targetObjects: targetObjects,
+              assetName: className,
+            ),
+          )
+        else
+          Expanded(
+            child: PngExportView(
+              scene: scene,
+              targetObjects: targetObjects,
+              assetName: className,
+            ),
           ),
-        ],
-      ),
-    );
+      ],
+    ),
+  );
   }
 }

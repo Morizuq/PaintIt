@@ -207,10 +207,10 @@ class CanvasToolbar extends ConsumerWidget {
         onPressed: () => ImageUploadModal.show(context),
       ),
 
-      // View Generated Code
+      // Export Studio (SVG, PNG, Flutter Code)
       IconButton(
-        icon: const Icon(Icons.code_rounded, size: 20),
-        tooltip: 'Export Flutter Code',
+        icon: const Icon(Icons.file_download_outlined, size: 20),
+        tooltip: 'Export Studio (SVG, PNG, Flutter Code)',
         onPressed: () => CodegenModal.show(context),
       ),
     ];

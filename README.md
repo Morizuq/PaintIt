@@ -1,13 +1,18 @@
 # PaintIt 🎨
 
-> **A high-performance Vector Canvas Engine and Flutter CustomPainter Code Generator.**  
-> Transform raster images, logos, and canvas drawings into clean, self-scaling, production-ready Flutter code.
+> **A high-performance Vector Canvas Studio & Multi-Format Asset Exporter.**  
+> Transform raster images, logos, and interactive canvas graphics into clean W3C SVG vectors, high-res PNG images, and production-ready Flutter `CustomPainter` code.
 
 ---
 
 ## Overview
 
-**PaintIt** is an advanced Flutter-based vector design environment engineered to bridge the gap between static raster assets and native Flutter code. Rather than bundling heavy SVGs or raster PNGs with multiple density buckets into your Flutter apps, PaintIt converts graphics directly into optimized, responsive `CustomPainter` and `StatelessWidget` source code that you can copy and paste straight into your project.
+**PaintIt** is an advanced Flutter-based vector graphics studio engineered for interactive design, logo customization, and multi-target asset export. It serves a dual purpose:
+1. **Interactive Vector Graphic & Logo Studio**: Create, edit, and trace vector artwork with Bézier precision, hole-cutout topologies, and layer scoping.
+2. **Universal Multi-Target Asset Exporter**: Export artwork across three distinct targets:
+   - **Flutter Source Code (`.dart`)**: Self-scaling, responsive `CustomPainter` and `StatelessWidget` code.
+   - **Scalable Vector Graphics (`.svg`)**: Standards-compliant W3C SVG markup for web, Figma, Illustrator, and icon libraries.
+   - **High-Resolution Raster Images (`.png`)**: Headless GPU-accelerated PNG rasterization with alpha-channel transparency and configurable $1\times$, $2\times$, and $4\times$ retina densities.
 
 ---
 
@@ -26,21 +31,30 @@
 
 ### 3. 🖋️ Full-Featured Vector Canvas Studio
 - **Pen & Polygon Tool**: Click-to-place vector paths with live vertex previews and closed-path filling.
-- **Geometric Primitives**: Rectangles, circles, and lines with custom strokes, fills, and opacity.
+- **Geometric Primitives**: Rectangles, circles, lines, and arcs with custom strokes, fills, and opacity.
 - **Interactive Transform Handles**: 8-point corner/edge transform handles with live bounding box resizing.
 - **Infinite Viewport**: Smooth pan, pinch-to-zoom, and canvas reset.
 - **Command-Pattern Undo/Redo**: Full undo and redo history for all scene mutations.
 
-### 4. ⚡ Intelligent Flutter Code Export
-- **Custom Class Naming**: Provide any custom identifier (e.g. `PaintItLogo`, `CheckoutIcon`); PaintIt automatically sanitizes and formats it into valid Dart PascalCase class and painter identifiers.
-- **Individual Vector Isolation**: When multiple vectors exist on the canvas, export any single vector in isolation with its own dedicated bounding box (`viewBox`).
-- **Composite Scene Export**: Bundle all canvas objects together into one unified, responsive graphic widget.
-- **Responsive ViewBox Auto-Scaling**: Computes canonical coordinates ($x, y, w, h$) and applies matrix transformations (`canvas.translate` and `canvas.scale`) so your widget auto-scales to any parent `SizedBox(width: w, height: h)` container without clipping or distortion.
-- **Multi-Format Output**:
+### 4. 🚀 Universal Multi-Target Export Studio
+- **Multi-Category Export Interface**: Switch seamlessly between **Flutter Code**, **Vector SVG**, and **Raster PNG** formats.
+- **Flutter Code Export (`.dart`)**:
   - `Responsive Widget`: Self-contained `StatelessWidget` with aspect ratio management and painter.
   - `CustomPainter`: Standalone painter class with auto-scaling matrix mapping.
   - `Raw Paint`: Bare path and paint commands to drop into an existing `paint()` method.
-- **In-App IDE UI**: Dark-mode editor with syntax token highlighting, gutter line numbering, font scaling, and instant clipboard copy.
+  - Built-in dark-mode IDE with token syntax highlighting, line gutter, font scaling, and `.dart` file download.
+- **W3C SVG Vector Export (`.svg`)**:
+  - Pure, standards-compliant XML markup generated client-side with zero external dependencies.
+  - Tight `viewBox` normalization so logos auto-center and scale without clipping.
+  - Full support for `path`, `circle`, `rect`, `line`, and elliptical `arc` primitives with stroke/fill styles and XML escaping.
+  - One-click copy and instant `.svg` file download.
+- **High-Resolution PNG Rasterization (`.png`)**:
+  - Headless GPU-accelerated rasterization using Flutter's native `dart:ui.PictureRecorder`.
+  - Configurable pixel densities: $1\times$ (Web standard), $2\times$ (Retina HD), $4\times$ (Ultra HD / Print).
+  - Background selector: Transparent alpha channel, clean White, or Dark (#0D1117).
+  - Interactive live preview with a checkered transparency grid and instant `.png` download.
+- **Cross-Platform Native File Saving**:
+  - Seamless desktop save dialogs and web browser downloads via `CanvasFileSaver`.
 
 ---
 
@@ -51,20 +65,25 @@ PaintIt is built according to **Clean Architecture** and **SOLID** principles:
 ```
 lib/
 ├── features/canvas_engine/
-│   ├── application/        # Application services & code generators
+│   ├── application/                # Application services & format exporters
 │   │   ├── canvas_controller.dart      # Central state notifier with undo/redo
-│   │   ├── dart_code_generator.dart    # Flutter source code generator
+│   │   ├── canvas_file_saver.dart      # Cross-platform file saving abstraction
+│   │   ├── dart_code_generator.dart    # Flutter CustomPainter code generator
+│   │   ├── svg_vector_exporter.dart    # Standards-compliant W3C SVG serializer
+│   │   ├── raster_image_exporter.dart  # Headless GPU PNG rasterizer (1x, 2x, 4x)
 │   │   ├── image_contour_tracer.dart   # Vector contour extraction & smoothing
 │   │   └── image_bg_remover.dart       # Raster background removal pipeline
-│   ├── domain/             # Pure domain entities, commands, and tools
-│   │   ├── commands/       # Command pattern implementations (Add, Move, Resize)
-│   │   ├── models/         # CanvasScene, CanvasObject, Viewport, PaintConfig
-│   │   └── tools/          # SelectTool, PenTool, RectangleTool, CircleTool
-│   └── presentation/       # UI widgets, canvas painters, and modals
-│       ├── widgets/        # CodegenModal, ImageUploadModal, Workbench HUD
-│       └── painters/       # Active canvas, grid, and selection highlight painters
+│   ├── domain/                     # Pure domain entities, commands, and tools
+│   │   ├── commands/               # Command pattern implementations (Add, Move, Resize)
+│   │   ├── models/                 # CanvasScene, CanvasObject, Viewport, PaintConfig
+│   │   │   └── primitives/         # PathObject, CircleObject, RectangleObject, ArcObject
+│   │   └── tools/                  # SelectTool, PenTool, RectangleTool, CircleTool, etc.
+│   └── presentation/               # UI widgets, canvas painters, and modals
+│       ├── widgets/                # Export Studio, ImageUploadModal, Toolbar, Minimap
+│       │   └── export_tabs/        # SvgExportView, PngExportView tabs
+│       └── painters/               # Active canvas, grid, and selection highlight painters
 └── shared/
-    └── design_system/      # Tokens, themes, typography, and color palettes
+    └── design_system/              # Tokens, themes, typography, and color palettes
 ```
 
 ---
