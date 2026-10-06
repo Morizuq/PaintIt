@@ -8,17 +8,15 @@ final themeModeProvider = NotifierProvider<ThemeModeNotifier, ThemeMode>(() {
 
 class ThemeModeNotifier extends Notifier<ThemeMode> {
   @override
-  ThemeMode build() => ThemeMode.system;
+  ThemeMode build() => ThemeMode.dark;
 
   void toggleTheme() {
-    state = state == ThemeMode.dark ? ThemeMode.light : ThemeMode.dark;
+    // Theme is globally locked to Dark Studio mode.
+    state = ThemeMode.dark;
   }
 
   void setThemeMode(ThemeMode mode) {
-    state = mode;
+    // Theme is globally locked to Dark Studio mode.
+    state = ThemeMode.dark;
   }
 }
-
-
-
-

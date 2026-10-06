@@ -125,17 +125,11 @@ class _CanvasWorkbenchState extends ConsumerState<CanvasWorkbench> {
     final engineState = ref.watch(canvasControllerProvider);
     final scene = engineState.scene;
     final viewport = scene.viewport;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
 
-    final Color backgroundColor = isDark
-        ? const Color(0xFF0B0C0F)
-        : const Color(0xFFF7F8FA);
-    final Color gridColor = isDark
-        ? const Color(0x1F808080)
-        : const Color(0x1F000000);
-    final Color axisColor = isDark
-        ? const Color(0x59808080)
-        : const Color(0x59000000);
+    const Color backgroundColor = Color(0xFF0B0C0F);
+    const Color gridColor = Color(0x1F808080);
+    const Color axisColor = Color(0x59808080);
+    const Color selectionColor = Color(0xFFB9FF66);
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -203,6 +197,7 @@ class _CanvasWorkbenchState extends ConsumerState<CanvasWorkbench> {
                         draftObjects: engineState.draftObjects,
                         draftObject: engineState.draftObject,
                         marqueeRect: engineState.marqueeRect,
+                        selectionColor: selectionColor,
                       ),
                     ),
                   ),

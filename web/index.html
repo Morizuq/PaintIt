@@ -26,6 +26,10 @@
   <meta name="apple-mobile-web-app-title" content="PaintIt">
   <link rel="apple-touch-icon" href="icons/Icon-192.png">
 
+  <!-- Color Scheme & Theme Color: Strict dark studio mode -->
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#0B0C0F">
+
   <!-- Favicon -->
   <link rel="icon" type="image/svg+xml" href="favicon.svg"/>
   <link rel="alternate icon" type="image/png" href="favicon.png"/>
@@ -34,6 +38,17 @@
   <link rel="manifest" href="manifest.json">
 
   <style>
+    :root {
+      color-scheme: dark;
+    }
+    html, body {
+      background-color: #0B0C0F !important;
+      color: #FFFFFF !important;
+      margin: 0;
+      padding: 0;
+      overflow: hidden;
+    }
+
     /* Prevent external hosting provider overlays (e.g. Netlify HUD badge) from obstructing canvas UI */
     #nl-badge-frame,
     iframe[title="Powered by Netlify"],
@@ -47,6 +62,7 @@
       position: absolute !important;
       top: -9999px !important;
       left: -9999px !important;
+      z-index: -9999 !important;
     }
   </style>
 </head>

@@ -10,6 +10,7 @@ import 'package:paintit/features/canvas_engine/domain/models/primitives/arc_obje
 import 'package:paintit/features/canvas_engine/domain/models/primitives/circle_object.dart';
 import 'package:paintit/features/canvas_engine/domain/models/primitives/line_object.dart';
 import 'package:paintit/features/canvas_engine/domain/models/primitives/rectangle_object.dart';
+import 'package:paintit/shared/design_system/widgets/universal_color_picker.dart';
 
 /// Floating inspector panel displaying and editing properties of the selected object.
 class InspectorPanel extends ConsumerWidget {
@@ -311,45 +312,168 @@ class InspectorPanel extends ConsumerWidget {
               ],
 
               // Color Palette Swatches
-              const Text(
-                'Color',
-                style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w600,
-                  color: Colors.grey,
-                ),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const Text(
+                    'Color',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      color: Colors.grey,
+                    ),
+                  ),
+                  InkWell(
+                    onTap: () {
+                      UniversalColorPicker.show(
+                        context,
+                        initialColor: selected.paintConfig.color,
+                        onColorChanged: (newColor) {
+                          _updatePaint(
+                            controller,
+                            selected,
+                            selected.paintConfig.copyWith(color: newColor),
+                          );
+                        },
+                      );
+                    },
+                    borderRadius: BorderRadius.circular(6),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 3,
+                      ),
+                      child: Row(
+                        children: [
+                          Container(
+                            width: 12,
+                            height: 12,
+                            decoration: BoxDecoration(
+                              color: selected.paintConfig.color,
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                color: isDark ? Colors.white38 : Colors.black26,
+                                width: 1,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 5),
+                          Text(
+                            '#${(selected.paintConfig.color.toARGB32() & 0xFFFFFF).toRadixString(16).padLeft(6, '0').toUpperCase()}',
+                            style: const TextStyle(
+                              fontSize: 11,
+                              fontFamily: 'monospace',
+                              fontWeight: FontWeight.w600,
+                              color: Colors.grey,
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                          const Icon(
+                            Icons.tune_rounded,
+                            size: 13,
+                            color: Colors.grey,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
               ),
               const SizedBox(height: 6),
               Wrap(
                 spacing: 8,
                 runSpacing: 8,
-                children: _swatches.map((color) {
-                  final isSelected =
-                      selected.paintConfig.color.toARGB32() == color.toARGB32();
-                  return GestureDetector(
-                    onTap: () {
-                      _updatePaint(
-                        controller,
-                        selected,
-                        selected.paintConfig.copyWith(color: color),
-                      );
-                    },
-                    child: Container(
-                      width: 26,
-                      height: 26,
-                      decoration: BoxDecoration(
-                        color: color,
-                        shape: BoxShape.circle,
-                        border: Border.all(
-                          color: isSelected
-                              ? const Color(0xFFB9FF66)
-                              : const Color(0x33808080),
-                          width: isSelected ? 2.5 : 1.0,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  ..._swatches.map((color) {
+                    final isSelected =
+                        selected.paintConfig.color.toARGB32() ==
+                        color.toARGB32();
+                    return GestureDetector(
+                      onTap: () {
+                        _updatePaint(
+                          controller,
+                          selected,
+                          selected.paintConfig.copyWith(color: color),
+                        );
+                      },
+                      child: Container(
+                        width: 26,
+                        height: 26,
+                        decoration: BoxDecoration(
+                          color: color,
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: isSelected
+                                ? (isDark
+                                      ? const Color(0xFFB9FF66)
+                                      : const Color(0xFF0D99FF))
+                                : const Color(0x33808080),
+                            width: isSelected ? 2.5 : 1.0,
+                          ),
+                        ),
+                      ),
+                    );
+                  }),
+                  // Custom RGB / Universal Color Picker launcher
+                  Tooltip(
+                    message: 'Custom RGB / Color Picker',
+                    child: GestureDetector(
+                      onTap: () {
+                        UniversalColorPicker.show(
+                          context,
+                          initialColor: selected.paintConfig.color,
+                          onColorChanged: (newColor) {
+                            _updatePaint(
+                              controller,
+                              selected,
+                              selected.paintConfig.copyWith(color: newColor),
+                            );
+                          },
+                        );
+                      },
+                      child: Container(
+                        width: 26,
+                        height: 26,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          gradient: const SweepGradient(
+                            colors: [
+                              Colors.red,
+                              Colors.amber,
+                              Colors.green,
+                              Colors.cyan,
+                              Colors.blue,
+                              Colors.purple,
+                              Colors.red,
+                            ],
+                          ),
+                          border: Border.all(
+                            color: isDark ? Colors.white30 : Colors.black26,
+                            width: 1.5,
+                          ),
+                        ),
+                        child: Center(
+                          child: Container(
+                            width: 12,
+                            height: 12,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: isDark
+                                  ? const Color(0xFF171920)
+                                  : Colors.white,
+                            ),
+                            child: Icon(
+                              Icons.colorize_rounded,
+                              size: 8,
+                              color: isDark ? Colors.white70 : Colors.black87,
+                            ),
+                          ),
                         ),
                       ),
                     ),
-                  );
-                }).toList(),
+                  ),
+                ],
               ),
             ],
           ],

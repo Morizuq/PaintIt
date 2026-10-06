@@ -9,6 +9,7 @@ import 'package:paintit/features/canvas_engine/application/svg_path_parser.dart'
 import 'package:paintit/features/canvas_engine/domain/commands/add_object_command.dart';
 import 'package:paintit/features/canvas_engine/domain/models/paint_config.dart';
 import 'package:paintit/features/canvas_engine/domain/models/primitives/path_object.dart';
+import 'package:paintit/shared/design_system/widgets/universal_color_picker.dart';
 
 /// Modal dialog allowing users to import complex vector shapes via presets or raw SVG path data.
 class ImportShapeDialog extends ConsumerStatefulWidget {
@@ -492,6 +493,7 @@ class _ImportShapeDialogState extends ConsumerState<ImportShapeDialog>
                   Wrap(
                     spacing: 6,
                     runSpacing: 6,
+                    crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
                       for (final color in _palette)
                         GestureDetector(
@@ -504,13 +506,52 @@ class _ImportShapeDialogState extends ConsumerState<ImportShapeDialog>
                               shape: BoxShape.circle,
                               border: Border.all(
                                 color: _selectedColor == color
-                                    ? Colors.white
+                                    ? (isDark ? Colors.white : Colors.black87)
                                     : Colors.transparent,
                                 width: 2,
                               ),
                             ),
                           ),
                         ),
+                      Tooltip(
+                        message: 'Custom RGB / Color Picker',
+                        child: GestureDetector(
+                          onTap: () {
+                            UniversalColorPicker.show(
+                              context,
+                              initialColor: _selectedColor,
+                              onColorChanged: (newColor) {
+                                setState(() => _selectedColor = newColor);
+                              },
+                            );
+                          },
+                          child: Container(
+                            width: 22,
+                            height: 22,
+                            decoration: const BoxDecoration(
+                              shape: BoxShape.circle,
+                              gradient: SweepGradient(
+                                colors: [
+                                  Colors.red,
+                                  Colors.amber,
+                                  Colors.green,
+                                  Colors.cyan,
+                                  Colors.blue,
+                                  Colors.purple,
+                                  Colors.red,
+                                ],
+                              ),
+                            ),
+                            child: const Center(
+                              child: Icon(
+                                Icons.tune_rounded,
+                                size: 11,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
                     ],
                   ),
                 ],
@@ -576,6 +617,7 @@ class _ImportShapeDialogState extends ConsumerState<ImportShapeDialog>
         Wrap(
           spacing: 8,
           runSpacing: 8,
+          crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             for (final color in _palette)
               GestureDetector(
@@ -588,13 +630,52 @@ class _ImportShapeDialogState extends ConsumerState<ImportShapeDialog>
                     shape: BoxShape.circle,
                     border: Border.all(
                       color: _selectedColor == color
-                          ? Colors.white
+                          ? (isDark ? Colors.white : Colors.black87)
                           : Colors.transparent,
                       width: 2,
                     ),
                   ),
                 ),
               ),
+            Tooltip(
+              message: 'Custom RGB / Color Picker',
+              child: GestureDetector(
+                onTap: () {
+                  UniversalColorPicker.show(
+                    context,
+                    initialColor: _selectedColor,
+                    onColorChanged: (newColor) {
+                      setState(() => _selectedColor = newColor);
+                    },
+                  );
+                },
+                child: Container(
+                  width: 24,
+                  height: 24,
+                  decoration: const BoxDecoration(
+                    shape: BoxShape.circle,
+                    gradient: SweepGradient(
+                      colors: [
+                        Colors.red,
+                        Colors.amber,
+                        Colors.green,
+                        Colors.cyan,
+                        Colors.blue,
+                        Colors.purple,
+                        Colors.red,
+                      ],
+                    ),
+                  ),
+                  child: const Center(
+                    child: Icon(
+                      Icons.tune_rounded,
+                      size: 12,
+                      color: Colors.white,
+                    ),
+                  ),
+                ),
+              ),
+            ),
           ],
         ),
       ],

@@ -20,10 +20,7 @@ import 'package:paintit/shared/design_system/widgets/paint_it_logo.dart';
 class CanvasToolbar extends ConsumerWidget {
   final Axis orientation;
 
-  const CanvasToolbar({
-    super.key,
-    this.orientation = Axis.horizontal,
-  });
+  const CanvasToolbar({super.key, this.orientation = Axis.horizontal});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -235,14 +232,8 @@ class CanvasToolbar extends ConsumerWidget {
         ],
       ),
       child: isHorizontal
-          ? Row(
-              mainAxisSize: MainAxisSize.min,
-              children: children,
-            )
-          : Column(
-              mainAxisSize: MainAxisSize.min,
-              children: children,
-            ),
+          ? Row(mainAxisSize: MainAxisSize.min, children: children)
+          : Column(mainAxisSize: MainAxisSize.min, children: children),
     );
   }
 }
@@ -264,11 +255,14 @@ class _ToolButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Tooltip(
       message: tooltip,
       child: Material(
         color: isActive
-            ? accentColor.withValues(alpha: 0.18)
+            ? (isDark
+                  ? accentColor.withValues(alpha: 0.18)
+                  : accentColor.withValues(alpha: 0.12))
             : Colors.transparent,
         borderRadius: BorderRadius.circular(10),
         child: InkWell(
@@ -280,12 +274,22 @@ class _ToolButton extends StatelessWidget {
               borderRadius: BorderRadius.circular(10),
               border: Border.all(
                 color: isActive
-                    ? accentColor.withValues(alpha: 0.6)
+                    ? (isDark
+                          ? accentColor.withValues(alpha: 0.6)
+                          : accentColor.withValues(alpha: 0.45))
                     : Colors.transparent,
                 width: 1,
               ),
             ),
-            child: Icon(icon, size: 20, color: isActive ? accentColor : null),
+            child: Icon(
+              icon,
+              size: 20,
+              color: isActive
+                  ? accentColor
+                  : (isDark
+                        ? const Color(0xFFA0A5B5)
+                        : const Color(0xFF475569)),
+            ),
           ),
         ),
       ),
