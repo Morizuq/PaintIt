@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import 'package:paintit/features/canvas_engine/domain/models/canvas_object.dart';
+import 'package:paintit/features/canvas_engine/domain/models/path_command.dart';
 import 'package:paintit/features/canvas_engine/domain/models/primitives/arc_object.dart';
 import 'package:paintit/features/canvas_engine/domain/models/primitives/circle_object.dart';
 import 'package:paintit/features/canvas_engine/domain/models/primitives/line_object.dart';
@@ -32,6 +33,123 @@ class ShapeResizer {
       return _resizeLine(original, handle, currentPoint);
     }
     return original;
+  }
+
+  /// Proportionally scales all [objects] within their collective [initialGroupBounds]
+  /// anchored to the opposite corner of the dragged [handle].
+  static List<CanvasObject> resizeGroup({
+    required List<CanvasObject> objects,
+    required Rect initialGroupBounds,
+    required ResizeHandle handle,
+    required Offset currentPoint,
+    bool proportional = true,
+  }) {
+    if (objects.isEmpty ||
+        initialGroupBounds.width < 1.0 ||
+        initialGroupBounds.height < 1.0) {
+      return objects;
+    }
+
+    final Offset anchor = handle.getAnchor(initialGroupBounds);
+
+    double newWidth = (currentPoint.dx - anchor.dx).abs();
+    double newHeight = (currentPoint.dy - anchor.dy).abs();
+
+    if (proportional) {
+      final double scaleFactor = math.max(
+        0.05,
+        math.max(
+          newWidth / initialGroupBounds.width,
+          newHeight / initialGroupBounds.height,
+        ),
+      );
+      newWidth = math.max(8.0, initialGroupBounds.width * scaleFactor);
+      newHeight = math.max(8.0, initialGroupBounds.height * scaleFactor);
+    } else {
+      newWidth = math.max(8.0, newWidth);
+      newHeight = math.max(8.0, newHeight);
+    }
+
+    final double scaleX = newWidth / initialGroupBounds.width;
+    final double scaleY = newHeight / initialGroupBounds.height;
+
+    final Matrix4 matrix = Matrix4.identity()
+      ..translateByDouble(anchor.dx, anchor.dy, 0.0, 1.0)
+      ..scaleByDouble(scaleX, scaleY, 1.0, 1.0)
+      ..translateByDouble(-anchor.dx, -anchor.dy, 0.0, 1.0);
+
+    return objects
+        .map((obj) => _scaleObject(obj, anchor, scaleX, scaleY, matrix))
+        .toList();
+  }
+
+  static CanvasObject _scaleObject(
+    CanvasObject obj,
+    Offset anchor,
+    double scaleX,
+    double scaleY,
+    Matrix4 matrix,
+  ) {
+    if (obj is RectangleObject) {
+      final Offset newPos = Offset(
+        anchor.dx + scaleX * (obj.position.dx - anchor.dx),
+        anchor.dy + scaleY * (obj.position.dy - anchor.dy),
+      );
+      return obj.copyWith(
+        position: newPos,
+        size: Size(
+          math.max(2.0, obj.size.width * scaleX),
+          math.max(2.0, obj.size.height * scaleY),
+        ),
+      );
+    } else if (obj is CircleObject) {
+      final Offset newCenter = Offset(
+        anchor.dx + scaleX * (obj.position.dx - anchor.dx),
+        anchor.dy + scaleY * (obj.position.dy - anchor.dy),
+      );
+      final double radiusScale =
+          (scaleX == scaleY) ? scaleX : math.sqrt(scaleX * scaleY);
+      return obj.copyWith(
+        position: newCenter,
+        radius: math.max(2.0, obj.radius * radiusScale),
+      );
+    } else if (obj is ArcObject) {
+      final Offset newPos = Offset(
+        anchor.dx + scaleX * (obj.position.dx - anchor.dx),
+        anchor.dy + scaleY * (obj.position.dy - anchor.dy),
+      );
+      return obj.copyWith(
+        position: newPos,
+        size: Size(
+          math.max(2.0, obj.size.width * scaleX),
+          math.max(2.0, obj.size.height * scaleY),
+        ),
+      );
+    } else if (obj is LineObject) {
+      final Offset newStart = Offset(
+        anchor.dx + scaleX * (obj.position.dx - anchor.dx),
+        anchor.dy + scaleY * (obj.position.dy - anchor.dy),
+      );
+      final Offset newEnd = Offset(
+        anchor.dx + scaleX * (obj.end.dx - anchor.dx),
+        anchor.dy + scaleY * (obj.end.dy - anchor.dy),
+      );
+      return obj.copyWith(position: newStart, end: newEnd);
+    } else if (obj is PathObject) {
+      final Path transformedPath = obj.path.transform(matrix.storage);
+      final List<PathCommand>? newCommands = obj.commands?.map((c) {
+        return c.mapPoints((pt) => Offset(
+              anchor.dx + scaleX * (pt.dx - anchor.dx),
+              anchor.dy + scaleY * (pt.dy - anchor.dy),
+            ));
+      }).toList();
+      return obj.copyWith(
+        position: transformedPath.getBounds().topLeft,
+        path: transformedPath,
+        commands: newCommands,
+      );
+    }
+    return obj;
   }
 
   static RectangleObject _resizeRectangle(

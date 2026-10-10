@@ -7,23 +7,45 @@ class CanvasScene {
   final List<CanvasObject> objects;
   final Set<String> selectedIds;
   final CanvasViewport viewport;
+  final Map<String, Set<String>> groups;
 
   const CanvasScene({
     required this.objects,
     this.selectedIds = const {},
     this.viewport = const CanvasViewport(),
+    this.groups = const {},
   });
 
   CanvasScene copyWith({
     List<CanvasObject>? objects,
     Set<String>? selectedIds,
     CanvasViewport? viewport,
+    Map<String, Set<String>>? groups,
   }) {
     return CanvasScene(
       objects: objects ?? this.objects,
       selectedIds: selectedIds ?? this.selectedIds,
       viewport: viewport ?? this.viewport,
+      groups: groups ?? this.groups,
     );
+  }
+
+  /// Returns all object IDs belonging to the same group as [objectId], or `{objectId}` if ungrouped.
+  Set<String> getGroupMembers(String objectId) {
+    for (final members in groups.values) {
+      if (members.contains(objectId)) {
+        return members;
+      }
+    }
+    return {objectId};
+  }
+
+  /// Returns true if [objectId] is part of a persistent group.
+  bool isGrouped(String objectId) {
+    for (final members in groups.values) {
+      if (members.contains(objectId)) return true;
+    }
+    return false;
   }
 
   CanvasObject? get selectedObject {

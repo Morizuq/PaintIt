@@ -35,6 +35,13 @@ class CanvasToolbar extends ConsumerWidget {
     final hasSelection = ref.watch(
       canvasControllerProvider.select((s) => s.scene.selectedIds.isNotEmpty),
     );
+    final selectedCount = ref.watch(
+      canvasControllerProvider.select((s) => s.scene.selectedIds.length),
+    );
+    final hasGroupedSelection = ref.watch(
+      canvasControllerProvider.select((s) =>
+          s.scene.selectedIds.any((id) => s.scene.isGrouped(id))),
+    );
 
     final canvasController = ref.read(canvasControllerProvider.notifier);
     final toolController = ref.read(toolControllerProvider.notifier);
@@ -180,6 +187,21 @@ class CanvasToolbar extends ConsumerWidget {
         tooltip: 'Delete Selected',
         onPressed: hasSelection ? canvasController.deleteSelected : null,
       ),
+
+      // Group / Ungroup Selected
+      if (hasGroupedSelection) ...[
+        IconButton(
+          icon: const Icon(Icons.workspaces_outline, size: 20),
+          tooltip: 'Ungroup (Cmd+Shift+G)',
+          onPressed: canvasController.ungroupSelected,
+        ),
+      ] else if (selectedCount >= 2) ...[
+        IconButton(
+          icon: const Icon(Icons.workspaces_rounded, size: 20),
+          tooltip: 'Group Selection (Cmd+G)',
+          onPressed: canvasController.groupSelected,
+        ),
+      ],
 
       // Zoom to Fit All
       IconButton(

@@ -110,6 +110,12 @@ class _CanvasWorkbenchState extends ConsumerState<CanvasWorkbench> {
 
     // Modifier-based Shortcuts: Cmd / Ctrl + ...
     if (isMeta || isControl) {
+      // Select All: Cmd/Ctrl + A
+      if (event.logicalKey == LogicalKeyboardKey.keyA) {
+        canvasController.selectAll();
+        return KeyEventResult.handled;
+      }
+
       // Copy: Cmd/Ctrl + C
       if (event.logicalKey == LogicalKeyboardKey.keyC) {
         canvasController.copySelection();
@@ -125,6 +131,18 @@ class _CanvasWorkbenchState extends ConsumerState<CanvasWorkbench> {
       // Duplicate: Cmd/Ctrl + D
       if (event.logicalKey == LogicalKeyboardKey.keyD) {
         canvasController.duplicateSelection();
+        return KeyEventResult.handled;
+      }
+
+      // Group: Cmd/Ctrl + G (without Shift)
+      if (event.logicalKey == LogicalKeyboardKey.keyG && !isShift) {
+        canvasController.groupSelected();
+        return KeyEventResult.handled;
+      }
+
+      // Ungroup: Cmd/Ctrl + Shift + G
+      if (event.logicalKey == LogicalKeyboardKey.keyG && isShift) {
+        canvasController.ungroupSelected();
         return KeyEventResult.handled;
       }
 

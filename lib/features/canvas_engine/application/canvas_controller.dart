@@ -6,7 +6,9 @@ import 'package:paintit/features/canvas_engine/domain/commands/add_objects_comma
 import 'package:paintit/features/canvas_engine/domain/commands/canvas_command.dart';
 import 'package:paintit/features/canvas_engine/domain/commands/command_history.dart';
 import 'package:paintit/features/canvas_engine/domain/commands/delete_objects_command.dart';
+import 'package:paintit/features/canvas_engine/domain/commands/group_objects_command.dart';
 import 'package:paintit/features/canvas_engine/domain/commands/reorder_objects_command.dart';
+import 'package:paintit/features/canvas_engine/domain/commands/ungroup_objects_command.dart';
 import 'package:paintit/features/canvas_engine/domain/models/canvas_clipboard.dart';
 import 'package:paintit/features/canvas_engine/domain/models/canvas_object.dart';
 import 'package:paintit/features/canvas_engine/domain/models/canvas_scene.dart';
@@ -62,6 +64,37 @@ class CanvasController extends Notifier<CanvasEngineState>
     state = state.copyWith(
       scene: state.scene.copyWith(selectedIds: selectedIds),
     );
+  }
+
+  /// Selects all persistent objects on the canvas (Cmd/Ctrl + A).
+  void selectAll() {
+    if (state.scene.objects.isEmpty) return;
+    setSelectedIds({for (final obj in state.scene.objects) obj.id});
+  }
+
+  /// Groups currently selected objects into a persistent logical unit (Cmd/Ctrl + G).
+  void groupSelected() {
+    if (state.scene.selectedIds.length < 2) return;
+    final String groupId = 'group_${DateTime.now().microsecondsSinceEpoch}';
+    executeCommand(
+      GroupObjectsCommand(
+        groupId: groupId,
+        memberIds: Set<String>.from(state.scene.selectedIds),
+      ),
+    );
+  }
+
+  /// Dissolves persistent groups for currently selected objects (Cmd/Ctrl + Shift + G).
+  void ungroupSelected() {
+    if (state.scene.selectedIds.isEmpty) return;
+    final removed = <String, Set<String>>{};
+    for (final entry in state.scene.groups.entries) {
+      if (entry.value.any(state.scene.selectedIds.contains)) {
+        removed[entry.key] = entry.value;
+      }
+    }
+    if (removed.isEmpty) return;
+    executeCommand(UngroupObjectsCommand(removedGroups: removed));
   }
 
   // --- Public controller actions ---

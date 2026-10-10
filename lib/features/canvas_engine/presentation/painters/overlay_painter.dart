@@ -97,41 +97,91 @@ class OverlayPainter extends CustomPainter {
         ..style = PaintingStyle.stroke
         ..strokeWidth = strokeWidth;
 
-      for (final obj in scene.objects) {
-        if (scene.selectedIds.contains(obj.id)) {
-          final CanvasObject targetObj = draftMap[obj.id] ?? obj;
-          final Rect bounds = targetObj.bounds;
+      if (scene.selectedIds.length > 1) {
+        // Multi-selection (Group) mode:
+        // 1. Draw subtle boundary outlines on each selected element so individual members are visible
+        final Paint individualPaint = Paint()
+          ..color = selectionColor.withValues(alpha: 0.45)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.0 / scene.viewport.zoomScale;
 
-          // Draw selection outline
-          canvas.drawRect(bounds, boxPaint);
+        Rect? collectiveBounds;
+        for (final obj in scene.objects) {
+          if (scene.selectedIds.contains(obj.id)) {
+            final CanvasObject targetObj = draftMap[obj.id] ?? obj;
+            final Rect bounds = targetObj.bounds;
+            canvas.drawRect(bounds, individualPaint);
+            collectiveBounds = collectiveBounds == null
+                ? bounds
+                : collectiveBounds.expandToInclude(bounds);
+          }
+        }
 
-          // Draw 4 corner handles
-          final List<Offset> corners = [
-            bounds.topLeft,
-            bounds.topRight,
-            bounds.bottomLeft,
-            bounds.bottomRight,
+        // 2. Draw unified collective bounding box enclosing the entire selection group
+        if (collectiveBounds != null) {
+          canvas.drawRect(collectiveBounds, boxPaint);
+
+          // 4 corner handles on the unified group bounding box
+          final List<Offset> groupCorners = [
+            collectiveBounds.topLeft,
+            collectiveBounds.topRight,
+            collectiveBounds.bottomLeft,
+            collectiveBounds.bottomRight,
           ];
 
-          for (final corner in corners) {
+          for (final corner in groupCorners) {
             canvas.drawCircle(corner, handleRadius, handleFill);
             canvas.drawCircle(corner, handleRadius, handleStroke);
           }
 
-          // Draw top rotation handle stalk & knob
+          // Top rotation handle stalk & knob on the unified group bounding box
           final double stalkLength = 22.0 / scene.viewport.zoomScale;
-          final Offset stalkStart = Offset(bounds.center.dx, bounds.top);
+          final Offset stalkStart =
+              Offset(collectiveBounds.center.dx, collectiveBounds.top);
           final Offset rotateKnob =
-              Offset(bounds.center.dx, bounds.top - stalkLength);
+              Offset(collectiveBounds.center.dx, collectiveBounds.top - stalkLength);
 
           canvas.drawLine(stalkStart, rotateKnob, boxPaint);
           canvas.drawCircle(rotateKnob, handleRadius, handleFill);
           canvas.drawCircle(rotateKnob, handleRadius, handleStroke);
+        }
+      } else {
+        // Single-selection mode:
+        for (final obj in scene.objects) {
+          if (scene.selectedIds.contains(obj.id)) {
+            final CanvasObject targetObj = draftMap[obj.id] ?? obj;
+            final Rect bounds = targetObj.bounds;
 
-          // If the selected object is a PathObject, render its anchor nodes along the curve
-          // so the user immediately sees the vector vertices that can be deformed
-          if (targetObj is PathObject && scene.selectedIds.length == 1) {
-            _paintPathAnchorNodes(canvas, targetObj);
+            // Draw selection outline
+            canvas.drawRect(bounds, boxPaint);
+
+            // Draw 4 corner handles
+            final List<Offset> corners = [
+              bounds.topLeft,
+              bounds.topRight,
+              bounds.bottomLeft,
+              bounds.bottomRight,
+            ];
+
+            for (final corner in corners) {
+              canvas.drawCircle(corner, handleRadius, handleFill);
+              canvas.drawCircle(corner, handleRadius, handleStroke);
+            }
+
+            // Draw top rotation handle stalk & knob
+            final double stalkLength = 22.0 / scene.viewport.zoomScale;
+            final Offset stalkStart = Offset(bounds.center.dx, bounds.top);
+            final Offset rotateKnob =
+                Offset(bounds.center.dx, bounds.top - stalkLength);
+
+            canvas.drawLine(stalkStart, rotateKnob, boxPaint);
+            canvas.drawCircle(rotateKnob, handleRadius, handleFill);
+            canvas.drawCircle(rotateKnob, handleRadius, handleStroke);
+
+            // If the selected object is a PathObject, render its anchor nodes along the curve
+            if (targetObj is PathObject) {
+              _paintPathAnchorNodes(canvas, targetObj);
+            }
           }
         }
       }

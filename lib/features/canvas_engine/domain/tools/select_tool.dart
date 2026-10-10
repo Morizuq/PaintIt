@@ -31,6 +31,9 @@ class SelectTool implements CanvasTool {
 
   ResizeHandle? _activeHandle;
   CanvasObject? _initialResizingObject;
+  List<CanvasObject>? _initialGroupObjects;
+  Rect? _initialGroupBounds;
+  List<CanvasObject>? _currentGroupResizedDrafts;
 
   PathNode? _activeNode;
   PathObject? _initialNodeObject;
@@ -71,8 +74,7 @@ class SelectTool implements CanvasTool {
 
     final CanvasScene scene = context.currentScene;
 
-    // 1. If exactly one object is selected, check if user clicked an anchor node,
-    // rotation handle, or corner resize handle
+    // 1. Check if user clicked an anchor node, rotation handle, or corner resize handle
     if (scene.selectedIds.length == 1) {
       final CanvasObject? selected = scene.selectedObject;
       if (selected != null) {
@@ -115,6 +117,25 @@ class SelectTool implements CanvasTool {
           return;
         }
       }
+    } else if (scene.selectedIds.length > 1) {
+      // Check if user clicked a corner resize handle on the unified group bounding box
+      final Rect? groupBounds = scene.selectedBounds;
+      if (groupBounds != null) {
+        final double zoom = scene.viewport.zoomScale.clamp(0.05, 20.0);
+        final double handleHitRadius = 14.0 / zoom;
+
+        final ResizeHandle? handle =
+            ResizeHandle.hitTest(groupBounds, worldPoint, handleHitRadius);
+        if (handle != null) {
+          _activeHandle = handle;
+          _initialGroupBounds = groupBounds;
+          _initialGroupObjects = [
+            for (final obj in scene.objects)
+              if (scene.selectedIds.contains(obj.id)) obj,
+          ];
+          return;
+        }
+      }
     }
 
     // 2. Check for object hit
@@ -122,20 +143,21 @@ class SelectTool implements CanvasTool {
     final bool isShift = _isShiftPressed();
 
     if (hit != null) {
+      final Set<String> groupMembers = scene.getGroupMembers(hit.id);
       if (isShift) {
-        // Shift-click: toggle membership in selection set
+        // Shift-click: toggle membership of the clicked object or its entire group
         final updatedIds = Set<String>.from(scene.selectedIds);
         if (updatedIds.contains(hit.id)) {
-          updatedIds.remove(hit.id);
+          updatedIds.removeAll(groupMembers);
         } else {
-          updatedIds.add(hit.id);
+          updatedIds.addAll(groupMembers);
         }
         context.setSelectedIds(updatedIds);
       } else {
-        // Standard click: if clicking an unselected object, isolate it.
-        // If clicking an object that is ALREADY part of a multi-selection, preserve the group!
+        // Standard click: if clicking an unselected object/group, select the entire group!
+        // If clicking an object that is ALREADY part of the current selection, preserve the selection!
         if (!scene.selectedIds.contains(hit.id)) {
-          context.setSelectedIds({hit.id});
+          context.setSelectedIds(groupMembers);
         }
       }
 
@@ -204,16 +226,30 @@ class SelectTool implements CanvasTool {
       return;
     }
 
-    // 2. Resizing mode
-    if (_activeHandle != null && _initialResizingObject != null) {
-      _hasMoved = true;
-      final CanvasObject resized = ShapeResizer.resize(
-        original: _initialResizingObject!,
-        handle: _activeHandle!,
-        currentPoint: worldPoint,
-      );
-      context.setDraftObject(resized);
-      return;
+    // 2. Resizing mode (Single object or Group of objects)
+    if (_activeHandle != null) {
+      if (_initialResizingObject != null) {
+        _hasMoved = true;
+        final CanvasObject resized = ShapeResizer.resize(
+          original: _initialResizingObject!,
+          handle: _activeHandle!,
+          currentPoint: worldPoint,
+        );
+        context.setDraftObject(resized);
+        return;
+      } else if (_initialGroupObjects != null && _initialGroupBounds != null) {
+        _hasMoved = true;
+        final resizedGroup = ShapeResizer.resizeGroup(
+          objects: _initialGroupObjects!,
+          initialGroupBounds: _initialGroupBounds!,
+          handle: _activeHandle!,
+          currentPoint: worldPoint,
+          proportional: true,
+        );
+        _currentGroupResizedDrafts = resizedGroup;
+        context.setDraftObjects(resizedGroup);
+        return;
+      }
     }
 
     // 3. Marquee selection drag mode (Figma-style rubber-band selection)
@@ -313,20 +349,30 @@ class SelectTool implements CanvasTool {
         ),
       );
     }
-    // 2. Handle commit for resizing
-    else if (_hasMoved && _activeHandle != null && _initialResizingObject != null) {
-      final CanvasObject resized = ShapeResizer.resize(
-        original: _initialResizingObject!,
-        handle: _activeHandle!,
-        currentPoint: worldPoint,
-      );
+    // 2. Handle commit for resizing (Single object or Group of objects)
+    else if (_hasMoved && _activeHandle != null) {
+      if (_initialResizingObject != null) {
+        final CanvasObject resized = ShapeResizer.resize(
+          original: _initialResizingObject!,
+          handle: _activeHandle!,
+          currentPoint: worldPoint,
+        );
 
-      context.executeCommand(
-        UpdateObjectCommand(
-          oldObject: _initialResizingObject!,
-          newObject: resized,
-        ),
-      );
+        context.executeCommand(
+          UpdateObjectCommand(
+            oldObject: _initialResizingObject!,
+            newObject: resized,
+          ),
+        );
+      } else if (_initialGroupObjects != null &&
+          _currentGroupResizedDrafts != null) {
+        context.executeCommand(
+          TransformObjectsCommand(
+            oldList: _initialGroupObjects!,
+            newList: _currentGroupResizedDrafts!,
+          ),
+        );
+      }
     }
     // 3. Handle finish for marquee selection
     else if (_isMarquee) {
@@ -374,6 +420,9 @@ class SelectTool implements CanvasTool {
     _selectionBeforeMarquee = const {};
     _activeHandle = null;
     _initialResizingObject = null;
+    _initialGroupObjects = null;
+    _initialGroupBounds = null;
+    _currentGroupResizedDrafts = null;
     _activeNode = null;
     _initialNodeObject = null;
     _currentNodeDraft = null;

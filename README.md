@@ -92,6 +92,12 @@
 - **Center Diamond Badges & Cross-Ticks**: Renders subtle cross-tick endpoints and center diamond crosshair badges when concentric shapes (e.g. ellipses, circles, rectangles) snap to identical centers or bounds.
 - **Atomic Snap History**: Snapped positions are visually rendered in the 60fps draft layer and atomically committed upon pointer release, guaranteeing pixel-perfect alignment without manual coordinate tweaking.
 
+### 11. 📦 Persistent Grouping & Proportional Group Resizing
+- **Persistent Group Architecture (`GroupObjectsCommand`, `UngroupObjectsCommand`)**: Binds multiple independent shapes into a persistent composite unit via `Cmd/Ctrl + G`, dissolvable via `Cmd/Ctrl + Shift + G`.
+- **Unified Group Affordance**: Single-clicking any member selects the entire group. In `OverlayPainter`, the group renders with a unified outer bounding box and corner handles, with individual member bounds highlighted with subtle non-cluttering outlines.
+- **Proportional Group Resizing (`ShapeResizer.resizeGroup`)**: Dragging any corner resize handle on a multi-selection or persistent group proportionally scales all member shapes (rectangles, circles, ellipses, paths, lines) around the opposite anchor corner.
+- **Single-Step Atomic History**: Both group creation/dissolution and group scaling commit atomically to the undo/redo stack in a single step.
+
 ---
 
 ## Architecture & Design
@@ -177,7 +183,7 @@ Ensure code quality and test coverage:
 # Run static analysis (zero warnings, zero errors)
 flutter analyze
 
-# Run unit and widget test suite (173 tests passing across 25 test suites)
+# Run unit and widget test suite (179 tests passing across 26 test suites)
 flutter test
 ```
 
