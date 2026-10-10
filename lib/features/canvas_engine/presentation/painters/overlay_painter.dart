@@ -3,6 +3,7 @@ import 'package:collection/collection.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
+import 'package:paintit/features/canvas_engine/domain/models/alignment_guide.dart';
 import 'package:paintit/features/canvas_engine/domain/models/canvas_object.dart';
 import 'package:paintit/features/canvas_engine/domain/models/canvas_scene.dart';
 import 'package:paintit/features/canvas_engine/domain/models/path_node.dart';
@@ -145,10 +146,108 @@ class OverlayPainter extends CustomPainter {
             selectTool.currentRotationAngle,
           );
         }
+
+        // 5. Render Figma-style Smart Alignment Guides when moving objects
+        if (selectTool.activeGuides.isNotEmpty) {
+          _paintAlignmentGuides(canvas, selectTool.activeGuides);
+        }
       }
     }
 
     canvas.restore();
+  }
+
+  void _paintAlignmentGuides(Canvas canvas, List<AlignmentGuide> guides) {
+    final double zoom = scene.viewport.zoomScale.clamp(0.05, 20.0);
+    final double strokeWidth = 1.0 / zoom;
+    final double crossTickLength = 4.0 / zoom;
+    const Color guideColor = Color(0xFFFF3366); // Vibrant Figma-style snap guide pink
+
+    final Paint guidePaint = Paint()
+      ..color = guideColor
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = strokeWidth;
+
+    final Paint glowPaint = Paint()
+      ..color = guideColor.withValues(alpha: 0.22)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 3.0 / zoom;
+
+    final Paint centerMarkerFill = Paint()
+      ..color = guideColor
+      ..style = PaintingStyle.fill;
+
+    for (final guide in guides) {
+      if (guide.isVertical) {
+        final double x = guide.coordinate;
+        final double y1 = guide.start;
+        final double y2 = guide.end;
+
+        // Subtle glow underlay
+        canvas.drawLine(Offset(x, y1), Offset(x, y2), glowPaint);
+        // Crisp 1px guide line
+        canvas.drawLine(Offset(x, y1), Offset(x, y2), guidePaint);
+
+        // Perpendicular cross ticks at endpoints
+        canvas.drawLine(
+          Offset(x - crossTickLength, y1),
+          Offset(x + crossTickLength, y1),
+          guidePaint,
+        );
+        canvas.drawLine(
+          Offset(x - crossTickLength, y2),
+          Offset(x + crossTickLength, y2),
+          guidePaint,
+        );
+
+        // Center diamond badge if center-to-center aligned
+        if (guide.isCenter) {
+          final double centerY = (y1 + y2) / 2.0;
+          final double d = 3.2 / zoom;
+          final Path diamond = Path()
+            ..moveTo(x, centerY - d)
+            ..lineTo(x + d, centerY)
+            ..lineTo(x, centerY + d)
+            ..lineTo(x - d, centerY)
+            ..close();
+          canvas.drawPath(diamond, centerMarkerFill);
+        }
+      } else {
+        final double y = guide.coordinate;
+        final double x1 = guide.start;
+        final double x2 = guide.end;
+
+        // Subtle glow underlay
+        canvas.drawLine(Offset(x1, y), Offset(x2, y), glowPaint);
+        // Crisp 1px guide line
+        canvas.drawLine(Offset(x1, y), Offset(x2, y), guidePaint);
+
+        // Perpendicular cross ticks at endpoints
+        canvas.drawLine(
+          Offset(x1, y - crossTickLength),
+          Offset(x1, y + crossTickLength),
+          guidePaint,
+        );
+        canvas.drawLine(
+          Offset(x2, y - crossTickLength),
+          Offset(x2, y + crossTickLength),
+          guidePaint,
+        );
+
+        // Center diamond badge if center-to-center aligned
+        if (guide.isCenter) {
+          final double centerX = (x1 + x2) / 2.0;
+          final double d = 3.2 / zoom;
+          final Path diamond = Path()
+            ..moveTo(centerX, y - d)
+            ..lineTo(centerX + d, y)
+            ..lineTo(centerX, y + d)
+            ..lineTo(centerX - d, y)
+            ..close();
+          canvas.drawPath(diamond, centerMarkerFill);
+        }
+      }
+    }
   }
 
   void _paintRotationOverlay(Canvas canvas, Offset pivot, double angleRad) {

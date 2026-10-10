@@ -1872,6 +1872,28 @@
           <li><strong>Z-Index Layer Reordering (<code>LayerOrderingEngine</code>):</strong> Supports <code>bringToFront</code>, <code>sendToBack</code>, <code>bringForward</code>, and <code>sendBackward</code>. Reordering operations are bounded by $O(N)$ permutation passes and dispatched as single-step <code>ReorderLayerCommand</code> instances.</li>
           <li><strong>Clipboard Cloning Engine (<code>CanvasClipboard</code>):</strong> Provides copy, cut, paste, and duplicate (<code>Ctrl+C</code>, <code>Ctrl+V</code>, <code>Ctrl+D</code>). To prevent visual occlusion, pasted copies apply an automatic spatial offset $(+20\,\text{px}, +20\,\text{px})$ and generate fresh UUIDs while preserving all geometric and styling properties.</li>
         </ul>
+
+        <!-- Subsection 5: Figma-Style Magnetic Snapping & Smart Guidelines -->
+        <h3 style="margin-top: 2.5rem; margin-bottom: 0.75rem; color: var(--text-heading);">5. Figma-Style Magnetic Snapping & Smart Alignment Guidelines</h3>
+        <p>
+          Aligning shapes concentric to one another or flush against common bounds is accomplished via real-time magnetic snapping (<code>SnapAlignmentEngine</code>). During active drag, candidate offsets along the horizontal and vertical projection axes are tested against all stationary canvas entities:
+        </p>
+
+        <!-- Equation 11.5 -->
+        <div class="formula-card">
+          <div class="formula-header">
+            <span class="equation-title">Dual-Axis Magnetic Snapping Formulation</span>
+            <span class="equation-tag">Eq. 11.5</span>
+          </div>
+          <div class="formula-math">
+            $$\Delta x_{\text{snap}} = \operatorname{argmin}_{|x_t - x_m| \le \tau} (x_t - x_m), \quad \Delta y_{\text{snap}} = \operatorname{argmin}_{|y_t - y_m| \le \tau} (y_t - y_m)$$
+          </div>
+          <span class="formula-caption">Where $x_m, y_m \in \{\text{center}, \text{left/top}, \text{right/bottom}\}$ of moving bounds, and $x_t, y_t$ are the corresponding coordinates of stationary objects.</span>
+        </div>
+
+        <p>
+          When an alignment condition is satisfied, <code>OverlayPainter</code> projects vibrant magenta guidelines (<code>#FF3366</code>) with subtle overhangs, cross-tick terminal endpoints, and center diamond crosshair badges, allowing users to align concentric circles, ellipses, and card banners without manual alignment guesswork.
+        </p>
       </section>
 
       <!-- Footer -->

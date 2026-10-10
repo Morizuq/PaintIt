@@ -7,11 +7,12 @@ import 'package:flutter/material.dart';
 class AffineTransform2D {
   final Offset position;
   final double rotation; // Radians [0, 2*pi)
-  final double scaleX;   // Negative value = Horizontal Inversion (Flip X)
-  final double scaleY;   // Negative value = Vertical Inversion (Flip Y: 'u' -> 'n')
-  final Offset pivot;    // Center of rotation and reflection
-  final double tiltX;    // Optional 2.5D perspective tilt (Pitch)
-  final double tiltY;    // Optional 2.5D perspective tilt (Roll)
+  final double scaleX; // Negative value = Horizontal Inversion (Flip X)
+  final double
+  scaleY; // Negative value = Vertical Inversion (Flip Y: 'u' -> 'n')
+  final Offset pivot; // Center of rotation and reflection
+  final double tiltX; // Optional 2.5D perspective tilt (Pitch)
+  final double tiltY; // Optional 2.5D perspective tilt (Roll)
 
   const AffineTransform2D({
     this.position = Offset.zero,
@@ -73,7 +74,12 @@ class AffineTransform2D {
     final Matrix4 m = Matrix4.identity();
 
     // 1. World translation to pivot point
-    m.translateByDouble(position.dx + pivot.dx, position.dy + pivot.dy, 0.0, 1.0);
+    m.translateByDouble(
+      position.dx + pivot.dx,
+      position.dy + pivot.dy,
+      0.0,
+      1.0,
+    );
 
     // 2. Optional 2.5D perspective tilt
     if (has25DTilt) {

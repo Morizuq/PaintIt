@@ -42,7 +42,12 @@ class ArcObject implements CanvasObject {
 
   @override
   void render(Canvas canvas, PaintConfig resolvedPaint) {
-    final rect = Rect.fromLTWH(position.dx, position.dy, size.width, size.height);
+    final rect = Rect.fromLTWH(
+      position.dx,
+      position.dy,
+      size.width,
+      size.height,
+    );
     canvas.drawArc(
       rect,
       startAngle,
@@ -56,10 +61,14 @@ class ArcObject implements CanvasObject {
   Rect get bounds {
     final double strokePadding =
         paintConfig.paintingStyle == PaintingStyle.stroke
-            ? paintConfig.strokeWidth / 2.0
-            : 0.0;
-    return Rect.fromLTWH(position.dx, position.dy, size.width, size.height)
-        .inflate(strokePadding);
+        ? paintConfig.strokeWidth / 2.0
+        : 0.0;
+    return Rect.fromLTWH(
+      position.dx,
+      position.dy,
+      size.width,
+      size.height,
+    ).inflate(strokePadding);
   }
 
   @override
@@ -67,12 +76,53 @@ class ArcObject implements CanvasObject {
     final double strokeHalfWidth = paintConfig.strokeWidth / 2.0;
     final double allowedTolerance =
         paintConfig.paintingStyle == PaintingStyle.stroke
-            ? strokeHalfWidth + tolerance
-            : tolerance;
+        ? strokeHalfWidth + tolerance
+        : tolerance;
 
-    final Rect rect = Rect.fromLTWH(position.dx, position.dy, size.width, size.height);
+    final Rect rect = Rect.fromLTWH(
+      position.dx,
+      position.dy,
+      size.width,
+      size.height,
+    );
     if (!rect.inflate(allowedTolerance).contains(worldPoint)) {
       return false;
+    }
+
+    // 1. Full 360-degree ellipse or closed arc: analytical O(1) interior check
+    final bool isFullEllipse = sweepAngle.abs() >= (2.0 * math.pi - 0.05);
+    final double rx = size.width / 2.0;
+    final double ry = size.height / 2.0;
+
+    if (rx > 0 && ry > 0) {
+      final Offset center = Offset(position.dx + rx, position.dy + ry);
+      final double effectiveRx = rx + allowedTolerance;
+      final double effectiveRy = ry + allowedTolerance;
+      final double dx = worldPoint.dx - center.dx;
+      final double dy = worldPoint.dy - center.dy;
+
+      // Inside or on the boundary of the ellipse
+      if ((dx * dx) / (effectiveRx * effectiveRx) +
+              (dy * dy) / (effectiveRy * effectiveRy) <=
+          1.0) {
+        if (isFullEllipse ||
+            paintConfig.paintingStyle == PaintingStyle.fill ||
+            useCenter) {
+          if (!isFullEllipse) {
+            double angle = math.atan2(dy, dx);
+            if (angle < 0) angle += 2.0 * math.pi;
+            final double normStart =
+                (startAngle % (2.0 * math.pi) + 2.0 * math.pi) %
+                (2.0 * math.pi);
+            final double sweep = sweepAngle.abs();
+            final double diff =
+                (angle - normStart + 2.0 * math.pi) % (2.0 * math.pi);
+            if (diff <= sweep) return true;
+          } else {
+            return true;
+          }
+        }
+      }
     }
 
     final Path path = Path()..addArc(rect, startAngle, sweepAngle);

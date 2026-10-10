@@ -56,18 +56,13 @@ class PathObject implements CanvasObject {
       return false;
     }
 
-    if (paintConfig.paintingStyle == PaintingStyle.fill) {
-      if (path.contains(worldPoint)) {
-        return true;
-      }
-      if (tolerance <= 0.0) {
-        return false;
-      }
-      // Check proximity to path perimeter within tolerance band
-      return _isPointNearPathBoundary(worldPoint, tolerance);
-    } else {
-      return _isPointNearPathBoundary(worldPoint, effectiveTolerance);
+    // 1. If point is inside the enclosed path region, it is a hit
+    if (path.contains(worldPoint)) {
+      return true;
     }
+
+    // 2. Otherwise check proximity to path perimeter within tolerance band
+    return _isPointNearPathBoundary(worldPoint, effectiveTolerance);
   }
 
   bool _isPointNearPathBoundary(Offset point, double maxAllowedDistance) {

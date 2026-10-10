@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:paintit/features/canvas_engine/domain/commands/move_objects_command.dart';
 import 'package:paintit/features/canvas_engine/domain/commands/transform_objects_command.dart';
 import 'package:paintit/features/canvas_engine/domain/commands/update_object_command.dart';
+import 'package:paintit/features/canvas_engine/domain/models/alignment_guide.dart';
 import 'package:paintit/features/canvas_engine/domain/models/canvas_object.dart';
 import 'package:paintit/features/canvas_engine/domain/models/canvas_scene.dart';
 import 'package:paintit/features/canvas_engine/domain/models/path_node.dart';
@@ -11,6 +12,7 @@ import 'package:paintit/features/canvas_engine/domain/models/path_node_engine.da
 import 'package:paintit/features/canvas_engine/domain/models/primitives/path_object.dart';
 import 'package:paintit/features/canvas_engine/domain/models/resize_handle.dart';
 import 'package:paintit/features/canvas_engine/domain/models/shape_resizer.dart';
+import 'package:paintit/features/canvas_engine/domain/models/snap_alignment_engine.dart';
 import 'package:paintit/features/canvas_engine/domain/models/transform_engine.dart';
 import 'canvas_tool.dart';
 import 'canvas_tool_context.dart';
@@ -41,9 +43,13 @@ class SelectTool implements CanvasTool {
   CanvasObject? _currentRotateDraft;
   double _currentRotationAngle = 0.0;
 
+  List<AlignmentGuide> _activeGuides = const [];
+  Offset? _lastEffectiveDelta;
+
   bool get isRotating => _isRotating;
   Offset? get rotatePivot => _rotatePivot;
   double get currentRotationAngle => _currentRotationAngle;
+  List<AlignmentGuide> get activeGuides => _activeGuides;
 
   @override
   void onPointerDown(Offset worldPoint, CanvasToolContext context) {
@@ -233,11 +239,49 @@ class SelectTool implements CanvasTool {
     if (!_hasMoved && delta.distance < 1.5) return;
     _hasMoved = true;
 
+    // Calculate original combined bounding box of moving selection
+    Rect? movingOriginalBounds;
+    for (final obj in context.currentScene.objects) {
+      if (_initialPositions!.containsKey(obj.id)) {
+        movingOriginalBounds = movingOriginalBounds == null
+            ? obj.bounds
+            : movingOriginalBounds.expandToInclude(obj.bounds);
+      }
+    }
+
+    Offset effectiveDelta = delta;
+
+    if (movingOriginalBounds != null) {
+      final double zoom = context.currentScene.viewport.zoomScale.clamp(0.05, 20.0);
+      final double snapTolerance = 7.0 / zoom;
+
+      // Extract target bounding boxes of all stationary (unselected) objects
+      final List<Rect> targetBounds = [
+        for (final obj in context.currentScene.objects)
+          if (!_initialPositions!.containsKey(obj.id)) obj.bounds,
+      ];
+
+      final Rect proposedMovingBounds = movingOriginalBounds.shift(delta);
+      final snapResult = SnapAlignmentEngine.calculateSnap(
+        movingBounds: proposedMovingBounds,
+        targetBounds: targetBounds,
+        snapThreshold: snapTolerance,
+        overhang: 18.0 / zoom,
+      );
+
+      effectiveDelta = delta + snapResult.snappedOffset;
+      _activeGuides = snapResult.guides;
+    } else {
+      _activeGuides = const [];
+    }
+
+    _lastEffectiveDelta = effectiveDelta;
+
     final List<CanvasObject> drafts = [];
     for (final obj in context.currentScene.objects) {
       final Offset? initialPos = _initialPositions![obj.id];
       if (initialPos != null) {
-        drafts.add(obj.copyWithPosition(initialPos + delta));
+        drafts.add(obj.copyWithPosition(initialPos + effectiveDelta));
       }
     }
     context.setDraftObjects(drafts);
@@ -290,7 +334,7 @@ class SelectTool implements CanvasTool {
     }
     // 4. Handle commit for moving all selected objects together
     else if (_hasMoved && _initialPositions != null && _dragStartWorld != null) {
-      final Offset delta = worldPoint - _dragStartWorld!;
+      final Offset delta = _lastEffectiveDelta ?? (worldPoint - _dragStartWorld!);
 
       if (delta != Offset.zero) {
         final Map<String, Offset> newPositions = {
@@ -307,12 +351,16 @@ class SelectTool implements CanvasTool {
       }
     }
 
+    _activeGuides = const [];
+    _lastEffectiveDelta = null;
     context.setDraftObjects(null);
     _reset();
   }
 
   @override
   void onCancel(CanvasToolContext context) {
+    _activeGuides = const [];
+    _lastEffectiveDelta = null;
     context.setMarqueeRect(null);
     context.setDraftObjects(null);
     _reset();
@@ -335,6 +383,8 @@ class SelectTool implements CanvasTool {
     _initialRotateObject = null;
     _currentRotateDraft = null;
     _currentRotationAngle = 0.0;
+    _activeGuides = const [];
+    _lastEffectiveDelta = null;
   }
 
   bool _isShiftPressed() {

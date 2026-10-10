@@ -86,6 +86,12 @@
 - **Multi-Selection Clipboard Engine**: `CanvasClipboard` provides copy, cut, paste, and duplicate (`Ctrl+C`, `Ctrl+V`, `Ctrl+D` / `Cmd`) operations.
 - **Cascading Offset & UUID Re-Generation**: Clones preserve geometry and layer order while applying a cascading spatial offset (+20px, +20px) to prevent occlusive overlap, generating cryptographic UUIDs for all cloned entities.
 
+### 10. 🎯 Figma-Style Smart Alignment Snap Lines & Center Guides
+- **Dual-Axis Magnetic Snapping**: Evaluates candidate translation deltas against stationary canvas objects in real-time, magnetically snapping center-to-center and edge-to-edge within a customizable threshold ($\tau = 7.0 / \text{zoom}$).
+- **Dynamic Smart Guidelines (`SnapAlignmentEngine`, `AlignmentGuide`)**: Projects thin, high-visibility Figma-style magenta guidelines (`#FF3366`) along active vertical and horizontal alignment axes in `OverlayPainter`.
+- **Center Diamond Badges & Cross-Ticks**: Renders subtle cross-tick endpoints and center diamond crosshair badges when concentric shapes (e.g. ellipses, circles, rectangles) snap to identical centers or bounds.
+- **Atomic Snap History**: Snapped positions are visually rendered in the 60fps draft layer and atomically committed upon pointer release, guaranteeing pixel-perfect alignment without manual coordinate tweaking.
+
 ---
 
 ## Architecture & Design
@@ -112,6 +118,8 @@ lib/
 │   │   │   └── duplicate_objects_command.dart
 │   │   ├── models/                 # CanvasScene, CanvasObject, Viewport, PaintConfig
 │   │   │   ├── affine_transform_2d.dart    # 2D matrix transformation engine
+│   │   │   ├── snap_alignment_engine.dart  # Magnetic snapping & alignment service
+│   │   │   ├── alignment_guide.dart        # Smart alignment guideline model
 │   │   │   ├── layer_ordering_engine.dart  # Z-index ordering algorithms
 │   │   │   ├── path_node_engine.dart       # Vector node & tangent spline engine
 │   │   │   ├── path_node.dart              # Anchor vertex & tangent models
@@ -123,7 +131,7 @@ lib/
 │       │   ├── code_preview_viewport.dart  # Windowed code editor with O(1) gutter
 │       │   ├── syntax_highlighter.dart     # Static regex tokenizer & highlighter
 │       │   └── export_tabs/                # SvgExportView, PngExportView tabs
-│       └── painters/               # Active canvas, grid, and selection/rotation overlay painters
+│       └── painters/               # Active canvas, grid, and selection/rotation/snap overlay painters
 └── shared/
     └── design_system/              # Tokens, themes, typography, and color palettes
 ```
@@ -169,7 +177,7 @@ Ensure code quality and test coverage:
 # Run static analysis (zero warnings, zero errors)
 flutter analyze
 
-# Run unit and widget test suite (165 tests passing across 23 test suites)
+# Run unit and widget test suite (173 tests passing across 25 test suites)
 flutter test
 ```
 
