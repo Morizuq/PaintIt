@@ -99,25 +99,19 @@ class OverlayPainter extends CustomPainter {
 
       if (scene.selectedIds.length > 1) {
         // Multi-selection (Group) mode:
-        // 1. Draw subtle boundary outlines on each selected element so individual members are visible
-        final Paint individualPaint = Paint()
-          ..color = selectionColor.withValues(alpha: 0.45)
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.0 / scene.viewport.zoomScale;
-
+        // Calculate unified collective bounding box enclosing the entire selection group
         Rect? collectiveBounds;
         for (final obj in scene.objects) {
           if (scene.selectedIds.contains(obj.id)) {
             final CanvasObject targetObj = draftMap[obj.id] ?? obj;
             final Rect bounds = targetObj.bounds;
-            canvas.drawRect(bounds, individualPaint);
             collectiveBounds = collectiveBounds == null
                 ? bounds
                 : collectiveBounds.expandToInclude(bounds);
           }
         }
 
-        // 2. Draw unified collective bounding box enclosing the entire selection group
+        // Draw unified collective bounding box enclosing the entire selection group
         if (collectiveBounds != null) {
           canvas.drawRect(collectiveBounds, boxPaint);
 

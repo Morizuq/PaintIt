@@ -136,13 +136,14 @@ class _GroupHeaderRowState extends State<GroupHeaderRow> {
       },
       builder: (context, candidateData, rejectedData) {
         final bool isHovered = candidateData.isNotEmpty;
+        final bool isDark = Theme.of(context).brightness == Brightness.dark;
 
         final Color highlightColor = isHovered
-            ? const Color(0x33B9FF66)
+            ? (isDark ? const Color(0x15FFFFFF) : const Color(0x0C000000))
             : (widget.isSelected
-                ? const Color(0x33B9FF66)
+                ? (isDark ? const Color(0x1CB9FF66) : const Color(0x1470E000))
                 : (widget.isPartiallySelected
-                    ? const Color(0x18B9FF66)
+                    ? (isDark ? const Color(0x10B9FF66) : const Color(0x0A70E000))
                     : Colors.transparent));
 
         return Container(
@@ -151,10 +152,18 @@ class _GroupHeaderRowState extends State<GroupHeaderRow> {
             color: highlightColor,
             borderRadius: BorderRadius.circular(6),
             border: isHovered
-                ? Border.all(color: const Color(0xFFB9FF66), width: 1.5)
+                ? const Border(
+                    bottom: BorderSide(color: Color(0xFFB9FF66), width: 2),
+                  )
                 : (widget.isSelected
-                    ? Border.all(color: const Color(0xFFB9FF66), width: 1)
-                    : null),
+                    ? const Border(
+                        left: BorderSide(color: Color(0xFFB9FF66), width: 3),
+                      )
+                    : (widget.isPartiallySelected
+                        ? const Border(
+                            left: BorderSide(color: Color(0x66B9FF66), width: 3),
+                          )
+                        : null)),
           ),
           child: Material(
             color: Colors.transparent,
@@ -184,7 +193,7 @@ class _GroupHeaderRowState extends State<GroupHeaderRow> {
                             size: 14,
                             color: (widget.isSelected || widget.isPartiallySelected)
                                 ? const Color(0xFFB9FF66)
-                                : const Color(0x60808080),
+                                : const Color(0x35808080),
                           ),
                         ),
                       ),

@@ -81,17 +81,25 @@ class LayerItemRow extends StatelessWidget {
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     Widget rowContent(bool isDropHovered) {
+      final Color activeFill = isSelected
+          ? (isDark ? const Color(0x1CB9FF66) : const Color(0x1470E000))
+          : (isDropHovered
+              ? (isDark ? const Color(0x15FFFFFF) : const Color(0x0C000000))
+              : Colors.transparent);
+
       return Container(
         margin: EdgeInsets.fromLTRB(isIndented ? 22 : 6, 1, 6, 1),
         decoration: BoxDecoration(
-          color: isSelected ? const Color(0x33B9FF66) : Colors.transparent,
+          color: activeFill,
           borderRadius: BorderRadius.circular(6),
           border: isDropHovered
               ? const Border(
                   bottom: BorderSide(color: Color(0xFFB9FF66), width: 2),
                 )
               : (isSelected
-                  ? Border.all(color: const Color(0xFFB9FF66), width: 1)
+                  ? const Border(
+                      left: BorderSide(color: Color(0xFFB9FF66), width: 3),
+                    )
                   : null),
         ),
         child: Material(
@@ -101,28 +109,28 @@ class LayerItemRow extends StatelessWidget {
             onTap: () => onSelect(_isAdditiveModifierPressed()),
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-            child: Row(
-              children: [
-                // Multi-select Checkbox button
-                Tooltip(
-                  message: isSelected ? 'Deselect Layer' : 'Add to Selection',
-                  child: GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: () => onSelect(true),
-                    child: Padding(
-                      padding: const EdgeInsets.all(2),
-                      child: Icon(
-                        isSelected
-                            ? Icons.check_box_rounded
-                            : Icons.check_box_outline_blank_rounded,
-                        size: 14,
-                        color: isSelected
-                            ? const Color(0xFFB9FF66)
-                            : const Color(0x60808080),
+              child: Row(
+                children: [
+                  // Multi-select Checkbox button
+                  Tooltip(
+                    message: isSelected ? 'Deselect Layer' : 'Add to Selection',
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () => onSelect(true),
+                      child: Padding(
+                        padding: const EdgeInsets.all(2),
+                        child: Icon(
+                          isSelected
+                              ? Icons.check_box_rounded
+                              : Icons.check_box_outline_blank_rounded,
+                          size: 14,
+                          color: isSelected
+                              ? const Color(0xFFB9FF66)
+                              : const Color(0x35808080),
+                        ),
                       ),
                     ),
                   ),
-                ),
                 const SizedBox(width: 3),
 
                 // Shape type icon

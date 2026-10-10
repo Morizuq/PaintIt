@@ -75,7 +75,8 @@ class _GestureSurfaceState extends ConsumerState<GestureSurface> {
         onPointerDown: (event) {
           FocusScope.of(context).unfocus();
 
-          final bool isPanTrigger = event.buttons == kMiddleMouseButton ||
+          final bool isPanTrigger =
+              event.buttons == kMiddleMouseButton ||
               event.buttons == kSecondaryMouseButton ||
               _isSpacePressed ||
               activeTool is HandTool;
@@ -115,26 +116,58 @@ class _GestureSurfaceState extends ConsumerState<GestureSurface> {
           setState(() {});
           activeTool.onCancel(controller);
         },
+        onPointerPanZoomUpdate: (event) {
+          if (event.scale != 1.0) {
+            controller.zoomAtScreenPoint(event.localPosition, event.scale);
+          }
+          if (event.panDelta != Offset.zero) {
+            controller.panBy(event.panDelta);
+          }
+        },
         onPointerSignal: (event) {
           if (event is PointerScrollEvent) {
-            // Differentiate 2D trackpad gestures from standard vertical mouse wheels
-            final bool isTrackpadSwipe =
-                event.kind == PointerDeviceKind.trackpad ||
-                (event.scrollDelta.dx != 0 &&
-                    !HardwareKeyboard.instance.isShiftPressed);
-
             final bool isZoomModifier =
                 HardwareKeyboard.instance.isControlPressed ||
-                HardwareKeyboard.instance.isMetaPressed;
+                HardwareKeyboard.instance.isMetaPressed ||
+                HardwareKeyboard.instance.isAltPressed ||
+                HardwareKeyboard.instance.isLogicalKeyPressed(
+                  LogicalKeyboardKey.altLeft,
+                ) ||
+                HardwareKeyboard.instance.isLogicalKeyPressed(
+                  LogicalKeyboardKey.altRight,
+                );
 
-            if (isTrackpadSwipe && !isZoomModifier) {
-              // Continuous 2D trackpad swipe -> Pan canvas
-              controller.panBy(-event.scrollDelta);
-            } else if (HardwareKeyboard.instance.isShiftPressed) {
+            if (isZoomModifier) {
+              // Explicit zoom via Ctrl/Cmd/Alt + Scroll
+              final double zoomFactor = event.scrollDelta.dy > 0 ? 0.9 : 1.1;
+              controller.zoomAtScreenPoint(event.localPosition, zoomFactor);
+              return;
+            }
+
+            final bool isShift =
+                HardwareKeyboard.instance.isShiftPressed ||
+                HardwareKeyboard.instance.isLogicalKeyPressed(
+                  LogicalKeyboardKey.shiftLeft,
+                ) ||
+                HardwareKeyboard.instance.isLogicalKeyPressed(
+                  LogicalKeyboardKey.shiftRight,
+                );
+
+            if (isShift) {
               // Shift + mouse wheel -> Horizontal pan
               controller.panBy(Offset(-event.scrollDelta.dy, 0));
+              return;
+            }
+
+            final bool isTrackpadSwipe =
+                event.kind == PointerDeviceKind.trackpad ||
+                (event.scrollDelta.dx != 0);
+
+            if (isTrackpadSwipe) {
+              // Continuous 2D trackpad swipe -> Pan canvas
+              controller.panBy(-event.scrollDelta);
             } else {
-              // Mouse wheel scroll or trackpad pinch-zoom -> Smooth zoom centered at cursor
+              // Standard mouse wheel scroll -> Smooth zoom centered at cursor
               final double zoomFactor = event.scrollDelta.dy > 0 ? 0.9 : 1.1;
               controller.zoomAtScreenPoint(event.localPosition, zoomFactor);
             }

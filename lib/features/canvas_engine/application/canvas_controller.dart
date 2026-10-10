@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:paintit/features/canvas_engine/data/repositories/local_canvas_scene_repository.dart';
 import 'package:paintit/features/canvas_engine/domain/commands/add_objects_command.dart';
 import 'package:paintit/features/canvas_engine/domain/commands/canvas_command.dart';
 import 'package:paintit/features/canvas_engine/domain/commands/command_history.dart';
@@ -17,8 +20,14 @@ import 'package:paintit/features/canvas_engine/domain/models/canvas_scene.dart';
 import 'package:paintit/features/canvas_engine/domain/models/canvas_viewport.dart';
 import 'package:paintit/features/canvas_engine/domain/models/layer_ordering_engine.dart';
 import 'package:paintit/features/canvas_engine/domain/models/reference_image.dart';
+import 'package:paintit/features/canvas_engine/domain/repositories/canvas_scene_repository.dart';
 import 'package:paintit/features/canvas_engine/domain/tools/canvas_tool_context.dart';
 import 'canvas_engine_state.dart';
+
+/// Riverpod provider for the persistent scene storage repository.
+final canvasSceneRepositoryProvider = Provider<CanvasSceneRepository>(
+  (ref) => LocalCanvasSceneRepository(),
+);
 
 /// Riverpod provider for the central canvas engine state and controller.
 final canvasControllerProvider =
@@ -32,7 +41,32 @@ class CanvasController extends Notifier<CanvasEngineState>
 
   @override
   CanvasEngineState build() {
+    // Asynchronously restore last saved snapshot
+    Future.microtask(() => restorePersistedScene());
     return const CanvasEngineState();
+  }
+
+  /// Restores the most recent scene snapshot from the repository.
+  Future<void> restorePersistedScene() async {
+    try {
+      final repo = ref.read(canvasSceneRepositoryProvider);
+      final savedScene = await repo.loadLastScene();
+      if (savedScene != null && savedScene.objects.isNotEmpty) {
+        state = state.copyWith(scene: savedScene);
+      }
+    } catch (_) {
+      // Isolate storage read failures from UI rendering
+    }
+  }
+
+  /// Persists active scene snapshot to repository asynchronously on command commit.
+  void _persistActiveScene() {
+    try {
+      final repo = ref.read(canvasSceneRepositoryProvider);
+      repo.saveScene(state.scene);
+    } catch (_) {
+      // Isolate storage write failures from UI interactions
+    }
   }
 
   // --- CanvasToolContext implementation ---
@@ -98,9 +132,7 @@ class CanvasController extends Notifier<CanvasEngineState>
   /// Dissolves persistent groups for currently selected objects (Cmd/Ctrl + Shift + G).
   bool ungroupSelected() {
     if (state.scene.selectedIds.isEmpty) {
-      state = state.copyWith(
-        statusNotice: 'No objects selected to ungroup',
-      );
+      state = state.copyWith(statusNotice: 'No objects selected to ungroup');
       return false;
     }
     final removed = <String, Set<String>>{};
@@ -116,9 +148,7 @@ class CanvasController extends Notifier<CanvasEngineState>
       return false;
     }
     executeCommand(UngroupObjectsCommand(removedGroups: removed));
-    state = state.copyWith(
-      statusNotice: 'Ungrouped selection',
-    );
+    state = state.copyWith(statusNotice: 'Ungrouped selection');
     return true;
   }
 
@@ -192,7 +222,8 @@ class CanvasController extends Notifier<CanvasEngineState>
     );
 
     state = state.copyWith(
-      statusNotice: 'Moved layer into ${state.scene.getGroupName(targetGroupId)}',
+      statusNotice:
+          'Moved layer into ${state.scene.getGroupName(targetGroupId)}',
     );
   }
 
@@ -218,9 +249,7 @@ class CanvasController extends Notifier<CanvasEngineState>
       ),
     );
 
-    state = state.copyWith(
-      statusNotice: 'Removed layer from group',
-    );
+    state = state.copyWith(statusNotice: 'Removed layer from group');
   }
 
   /// Reorders a layer relative to [targetId], either above or below in the z-order stack.
@@ -423,6 +452,32 @@ class CanvasController extends Notifier<CanvasEngineState>
     );
   }
 
+  /// Increments zoom centered at screen center by standard multiplier (1.25x).
+  void zoomIn([Size? screenSize]) {
+    final center = screenSize != null
+        ? Offset(screenSize.width / 2, screenSize.height / 2)
+        : const Offset(400, 300);
+    zoomAtScreenPoint(center, 1.25);
+  }
+
+  /// Decrements zoom centered at screen center by standard multiplier (0.8x).
+  void zoomOut([Size? screenSize]) {
+    final center = screenSize != null
+        ? Offset(screenSize.width / 2, screenSize.height / 2)
+        : const Offset(400, 300);
+    zoomAtScreenPoint(center, 0.8);
+  }
+
+  /// Sets zoom to a specific scale centered on screen.
+  void setZoomScale(double targetScale, [Size? screenSize]) {
+    final center = screenSize != null
+        ? Offset(screenSize.width / 2, screenSize.height / 2)
+        : const Offset(400, 300);
+    final clamped = targetScale.clamp(0.05, 20.0);
+    final factor = clamped / state.scene.viewport.zoomScale;
+    zoomAtScreenPoint(center, factor);
+  }
+
   /// Adjusts viewport pan and zoom to frame all scene objects comfortably within [screenSize].
   void zoomToFitAll(
     Size screenSize, {
@@ -601,6 +656,11 @@ class CanvasController extends Notifier<CanvasEngineState>
 
   /// Clears the canvas scene and empties the undo/redo command history.
   void clearScene() {
+    try {
+      ref.read(canvasSceneRepositoryProvider).clearScene();
+    } catch (_) {
+      // Isolate storage cleanup failures
+    }
     _commandHistory.clear();
     state = const CanvasEngineState();
   }
@@ -613,5 +673,6 @@ class CanvasController extends Notifier<CanvasEngineState>
       undoCount: _commandHistory.undoCount,
       redoCount: _commandHistory.redoCount,
     );
+    _persistActiveScene();
   }
 }

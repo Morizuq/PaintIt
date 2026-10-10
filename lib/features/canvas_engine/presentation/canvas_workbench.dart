@@ -52,11 +52,20 @@ class _CanvasWorkbenchState extends ConsumerState<CanvasWorkbench> {
     super.dispose();
   }
 
+  bool get _isTextInputFocused {
+    final primaryFocus = FocusManager.instance.primaryFocus;
+    if (primaryFocus == null) return false;
+    final context = primaryFocus.context;
+    if (context == null) return false;
+    return context.widget is EditableText ||
+        context.findAncestorWidgetOfExactType<EditableText>() != null ||
+        context.findAncestorStateOfType<EditableTextState>() != null;
+  }
+
   bool _handleGlobalKey(KeyEvent event) {
     if (event is! KeyDownEvent) return false;
 
-    final focusedWidget = FocusManager.instance.primaryFocus?.context?.widget;
-    if (focusedWidget is EditableText) {
+    if (_isTextInputFocused) {
       return false;
     }
 
@@ -67,8 +76,7 @@ class _CanvasWorkbenchState extends ConsumerState<CanvasWorkbench> {
   KeyEventResult _handleWorkbenchKey(KeyEvent event, Size screenSize) {
     if (event is! KeyDownEvent) return KeyEventResult.ignored;
 
-    final focusedWidget = FocusManager.instance.primaryFocus?.context?.widget;
-    if (focusedWidget is EditableText) {
+    if (_isTextInputFocused) {
       return KeyEventResult.ignored;
     }
 
@@ -148,6 +156,15 @@ class _CanvasWorkbenchState extends ConsumerState<CanvasWorkbench> {
       if (event.logicalKey == LogicalKeyboardKey.delete ||
           event.logicalKey == LogicalKeyboardKey.backspace) {
         canvasController.deleteSelected();
+        return KeyEventResult.handled;
+      }
+      if (event.logicalKey == LogicalKeyboardKey.equal ||
+          event.logicalKey == LogicalKeyboardKey.add) {
+        canvasController.zoomIn(screenSize);
+        return KeyEventResult.handled;
+      }
+      if (event.logicalKey == LogicalKeyboardKey.minus) {
+        canvasController.zoomOut(screenSize);
         return KeyEventResult.handled;
       }
     }
@@ -231,6 +248,19 @@ class _CanvasWorkbenchState extends ConsumerState<CanvasWorkbench> {
         canvasController.updateViewport(
           const CanvasViewport(position: Offset.zero, zoomScale: 1.0),
         );
+        return KeyEventResult.handled;
+      }
+
+      // Zoom In: Cmd/Ctrl + = or Cmd/Ctrl + +
+      if (event.logicalKey == LogicalKeyboardKey.equal ||
+          event.logicalKey == LogicalKeyboardKey.add) {
+        canvasController.zoomIn(screenSize);
+        return KeyEventResult.handled;
+      }
+
+      // Zoom Out: Cmd/Ctrl + -
+      if (event.logicalKey == LogicalKeyboardKey.minus) {
+        canvasController.zoomOut(screenSize);
         return KeyEventResult.handled;
       }
 
@@ -458,6 +488,21 @@ class _CanvasWorkbenchState extends ConsumerState<CanvasWorkbench> {
                     objectCount: scene.objects.length,
                     selectedCount: scene.selectedIds.length,
                     statusNotice: engineState.statusNotice,
+                    onZoomIn: () {
+                      ref
+                          .read(canvasControllerProvider.notifier)
+                          .zoomIn(screenSize);
+                    },
+                    onZoomOut: () {
+                      ref
+                          .read(canvasControllerProvider.notifier)
+                          .zoomOut(screenSize);
+                    },
+                    onSetZoom: (scale) {
+                      ref
+                          .read(canvasControllerProvider.notifier)
+                          .setZoomScale(scale, screenSize);
+                    },
                     onFitAll: () {
                       ref
                           .read(canvasControllerProvider.notifier)
@@ -486,6 +531,9 @@ class _StatusHud extends StatelessWidget {
   final String? statusNotice;
   final VoidCallback onFitAll;
   final VoidCallback onFitSelection;
+  final VoidCallback onZoomIn;
+  final VoidCallback onZoomOut;
+  final ValueChanged<double> onSetZoom;
 
   const _StatusHud({
     required this.zoomScale,
@@ -494,6 +542,9 @@ class _StatusHud extends StatelessWidget {
     this.statusNotice,
     required this.onFitAll,
     required this.onFitSelection,
+    required this.onZoomIn,
+    required this.onZoomOut,
+    required this.onSetZoom,
   });
 
   @override
@@ -502,7 +553,7 @@ class _StatusHud extends StatelessWidget {
     final int zoomPercent = (zoomScale * 100).round();
 
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       decoration: BoxDecoration(
         color: isDark ? const Color(0xCC171920) : const Color(0xCCFFFFFF),
         borderRadius: BorderRadius.circular(10),
@@ -513,15 +564,54 @@ class _StatusHud extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text(
-            '$zoomPercent%',
-            style: const TextStyle(
-              fontSize: 12,
-              fontFamily: 'monospace',
-              fontWeight: FontWeight.w600,
+          Tooltip(
+            message: 'Zoom Out (Cmd -)',
+            child: InkWell(
+              borderRadius: BorderRadius.circular(4),
+              onTap: onZoomOut,
+              child: const Padding(
+                padding: EdgeInsets.all(2),
+                child: Icon(Icons.remove_rounded, size: 14),
+              ),
             ),
           ),
-          const SizedBox(width: 8),
+          const SizedBox(width: 4),
+          PopupMenuButton<double>(
+            tooltip: 'Zoom Presets',
+            initialValue: zoomScale,
+            onSelected: onSetZoom,
+            itemBuilder: (context) => const [
+              PopupMenuItem(value: 0.25, child: Text('25%')),
+              PopupMenuItem(value: 0.50, child: Text('50%')),
+              PopupMenuItem(value: 1.00, child: Text('100% (Reset)')),
+              PopupMenuItem(value: 2.00, child: Text('200%')),
+              PopupMenuItem(value: 4.00, child: Text('400%')),
+            ],
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+              child: Text(
+                '$zoomPercent%',
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontFamily: 'monospace',
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 4),
+          Tooltip(
+            message: 'Zoom In (Cmd +)',
+            child: InkWell(
+              borderRadius: BorderRadius.circular(4),
+              onTap: onZoomIn,
+              child: const Padding(
+                padding: EdgeInsets.all(2),
+                child: Icon(Icons.add_rounded, size: 14),
+              ),
+            ),
+          ),
+          const SizedBox(width: 6),
           Tooltip(
             message: 'Fit All to Screen (F)',
             child: InkWell(

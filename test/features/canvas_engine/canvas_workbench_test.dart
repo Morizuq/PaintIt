@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:paintit/features/canvas_engine/application/canvas_controller.dart';
 import 'package:paintit/features/canvas_engine/application/tool_controller.dart';
+import 'package:paintit/features/canvas_engine/domain/tools/hand_tool.dart';
 import 'package:paintit/features/canvas_engine/domain/tools/rectangle_tool.dart';
 import 'package:paintit/features/canvas_engine/domain/tools/select_tool.dart';
 import 'package:paintit/features/canvas_engine/presentation/canvas_workbench.dart';
@@ -138,6 +140,88 @@ void main() {
       expect(find.text('Flutter Code'), findsOneWidget);
       expect(find.text('Vector SVG'), findsOneWidget);
       expect(find.text('Raster PNG'), findsOneWidget);
+    });
+
+    testWidgets(
+        'typing shortcut keys while focused in a TextField does not switch tools',
+        (tester) async {
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            home: Scaffold(
+              body: Stack(
+                children: const [
+                  CanvasWorkbench(),
+                  Positioned(
+                    top: 10,
+                    left: 10,
+                    child: SizedBox(
+                      width: 200,
+                      height: 40,
+                      child: TextField(
+                        key: ValueKey('test_field'),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(CanvasWorkbench)),
+      );
+
+      expect(container.read(toolControllerProvider), isA<SelectTool>());
+
+      // Focus the TextField
+      await tester.tap(find.byKey(const ValueKey('test_field')));
+      await tester.pump();
+
+      // Press 'H' while TextField is focused
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyH);
+      await tester.pump();
+
+      // Active tool should NOT change to HandTool
+      expect(container.read(toolControllerProvider), isA<SelectTool>());
+
+      // Unfocus the TextField
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.pump();
+
+      // Press 'H' while no input is focused
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyH);
+      await tester.pump();
+
+      // Active tool should now change to HandTool
+      expect(container.read(toolControllerProvider), isA<HandTool>());
+    });
+
+    testWidgets('HUD zoom buttons and shortcuts zoom in and out',
+        (tester) async {
+      await tester.pumpWidget(buildTestWorkbench());
+      await tester.pump();
+
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(CanvasWorkbench)),
+      );
+
+      expect(container.read(canvasControllerProvider).scene.viewport.zoomScale, 1.0);
+
+      // Tap Zoom In button in HUD
+      await tester.tap(find.byTooltip('Zoom In (Cmd +)'));
+      await tester.pump();
+
+      expect(container.read(canvasControllerProvider).scene.viewport.zoomScale, greaterThan(1.0));
+
+      // Tap Zoom Out button in HUD
+      await tester.tap(find.byTooltip('Zoom Out (Cmd -)'));
+      await tester.pump();
+
+      expect(container.read(canvasControllerProvider).scene.viewport.zoomScale, closeTo(1.0, 0.05));
     });
   });
 }
