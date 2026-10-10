@@ -281,7 +281,7 @@ class InspectorPanel extends ConsumerWidget {
                   ),
                   child: const Row(
                     children: [
-                      Icon(Icons.keyboard_outlined, size: 14),
+                      Icon(Icons.keyboard, size: 14),
                       SizedBox(width: 6),
                       Expanded(
                         child: Text(
@@ -770,7 +770,7 @@ class InspectorPanel extends ConsumerWidget {
       Row(
         children: [
           _ActionButton(
-            icon: Icons.rotate_right_rounded,
+            icon: Icons.rotate_right,
             tooltip: 'Rotate 90° CW',
             onTap: () => applyTransform(
               (obj, pivot) =>
@@ -779,7 +779,7 @@ class InspectorPanel extends ConsumerWidget {
           ),
           const SizedBox(width: 6),
           _ActionButton(
-            icon: Icons.sync_rounded,
+            icon: Icons.sync,
             tooltip: 'Rotate 180°',
             onTap: () => applyTransform(
               (obj, pivot) => TransformEngine.rotate180(obj, pivot),
@@ -795,7 +795,7 @@ class InspectorPanel extends ConsumerWidget {
           ),
           const SizedBox(width: 6),
           _ActionButton(
-            icon: Icons.swap_vert_rounded,
+            icon: Icons.swap_vert,
             tooltip: "Flip Vertical ('u' -> 'n')",
             onTap: () => applyTransform(
               (obj, pivot) => TransformEngine.flipVertical(obj, pivot),
@@ -832,25 +832,25 @@ class InspectorPanel extends ConsumerWidget {
       Row(
         children: [
           _ActionButton(
-            icon: Icons.vertical_align_top_rounded,
+            icon: Icons.vertical_align_top,
             tooltip: 'Bring to Front (Cmd/Ctrl + Shift + ])',
             onTap: () => controller.bringToFront(),
           ),
           const SizedBox(width: 6),
           _ActionButton(
-            icon: Icons.keyboard_arrow_up_rounded,
+            icon: Icons.keyboard_arrow_up,
             tooltip: 'Bring Forward (Cmd/Ctrl + ])',
             onTap: () => controller.bringForward(),
           ),
           const SizedBox(width: 6),
           _ActionButton(
-            icon: Icons.keyboard_arrow_down_rounded,
+            icon: Icons.keyboard_arrow_down,
             tooltip: 'Send Backward (Cmd/Ctrl + [)',
             onTap: () => controller.sendBackward(),
           ),
           const SizedBox(width: 6),
           _ActionButton(
-            icon: Icons.vertical_align_bottom_rounded,
+            icon: Icons.vertical_align_bottom,
             tooltip: 'Send to Back (Cmd/Ctrl + Shift + [)',
             onTap: () => controller.sendToBack(),
           ),

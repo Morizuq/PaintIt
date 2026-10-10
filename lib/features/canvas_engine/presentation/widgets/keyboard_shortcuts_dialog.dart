@@ -57,7 +57,7 @@ class KeyboardShortcutsDialog extends StatelessWidget {
                       borderRadius: BorderRadius.circular(10),
                     ),
                     child: const Icon(
-                      Icons.keyboard_outlined,
+                      Icons.keyboard,
                       size: 20,
                       color: accentColor,
                     ),
@@ -161,7 +161,7 @@ class KeyboardShortcutsDialog extends StatelessWidget {
                     _buildSection(
                       context,
                       title: 'Arrange & Layer Z-Order',
-                      icon: Icons.layers_outlined,
+                      icon: Icons.layers,
                       shortcuts: const [
                         _ShortcutItem(
                           action: 'Bring to Front',

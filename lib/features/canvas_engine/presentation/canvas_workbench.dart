@@ -464,7 +464,7 @@ class _CanvasWorkbenchState extends ConsumerState<CanvasWorkbench> {
                       tooltip: 'Layers',
                       backgroundColor: const Color(0xFF1B1D24),
                       foregroundColor: const Color(0xFFB9FF66),
-                      child: const Icon(Icons.layers_outlined, size: 18),
+                      child: const Icon(Icons.layers, size: 18),
                       onPressed: () {
                         showModalBottomSheet(
                           context: context,
@@ -711,11 +711,7 @@ class _StatusHud extends StatelessWidget {
               onTap: () => KeyboardShortcutsDialog.show(context),
               child: const Padding(
                 padding: EdgeInsets.all(2),
-                child: Icon(
-                  Icons.keyboard_outlined,
-                  size: 14,
-                  color: Colors.grey,
-                ),
+                child: Icon(Icons.keyboard, size: 14, color: Colors.grey),
               ),
             ),
           ),

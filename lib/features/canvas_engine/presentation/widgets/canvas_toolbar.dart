@@ -198,7 +198,7 @@ class CanvasToolbar extends ConsumerWidget {
 
       // Keyboard Shortcuts Reference (Cmd/Ctrl + /)
       IconButton(
-        icon: const Icon(Icons.keyboard_outlined, size: 20),
+        icon: const Icon(Icons.keyboard, size: 20),
         tooltip: 'Keyboard Shortcuts Reference (Cmd/Ctrl + /)',
         onPressed: () => KeyboardShortcutsDialog.show(context),
       ),
