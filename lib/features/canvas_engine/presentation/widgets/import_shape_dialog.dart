@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:paintit/features/canvas_engine/application/canvas_controller.dart';
+import 'package:paintit/features/canvas_engine/application/canvas_svg_picker.dart';
 import 'package:paintit/features/canvas_engine/application/preset_shapes.dart';
 import 'package:paintit/features/canvas_engine/application/svg_path_parser.dart';
 import 'package:paintit/features/canvas_engine/domain/commands/add_object_command.dart';
@@ -30,12 +31,26 @@ class _ImportShapeDialogState extends ConsumerState<ImportShapeDialog>
     with SingleTickerProviderStateMixin {
   late TabController _tabController;
   final TextEditingController _svgTextController = TextEditingController();
+  String? _uploadedSvgFileName;
 
   int _selectedPresetIndex = 0;
   Path? _currentPreviewPath;
   Color _selectedColor = const Color(0xFFB9FF66);
   PaintingStyle _paintingStyle = PaintingStyle.fill;
   final double _strokeWidth = 3.0;
+
+  Future<void> _pickSvgFile() async {
+    const picker = CanvasSvgPicker();
+    final result = await picker.pickSvgFile();
+    if (result != null) {
+      setState(() {
+        _tabController.index = 1;
+        _svgTextController.text = result.content;
+        _uploadedSvgFileName = result.fileName;
+      });
+      _updatePreview();
+    }
+  }
 
   static const List<Color> _palette = [
     Color(0xFFB9FF66), // Electric Lime
@@ -130,7 +145,7 @@ class _ImportShapeDialogState extends ConsumerState<ImportShapeDialog>
     final Color borderColor =
         isDark ? const Color(0xFF282C35) : const Color(0xFFE2E4E8);
     final bool isNarrow = screenSize.width < 580;
-    final double dialogWidth = math.min(screenSize.width - 24, 620);
+    final double dialogWidth = math.min(screenSize.width - 24, 660);
     final double dialogHeight =
         math.min(screenSize.height - 48, isNarrow ? 600 : 520);
 
@@ -194,6 +209,8 @@ class _ImportShapeDialogState extends ConsumerState<ImportShapeDialog>
               // Tabs
               TabBar(
                 controller: _tabController,
+                dividerColor: Colors.transparent,
+                dividerHeight: 0,
                 indicatorColor: const Color(0xFFB9FF66),
                 labelColor: const Color(0xFFB9FF66),
                 unselectedLabelColor: Colors.grey,
@@ -203,7 +220,7 @@ class _ImportShapeDialogState extends ConsumerState<ImportShapeDialog>
                     text: 'Preset Library',
                   ),
                   Tab(
-                    icon: Icon(Icons.code_rounded, size: 16),
+                    icon: Icon(Icons.file_upload_outlined, size: 16),
                     text: 'Custom SVG / Path',
                   ),
                 ],
@@ -224,6 +241,8 @@ class _ImportShapeDialogState extends ConsumerState<ImportShapeDialog>
               // Tabs (Desktop)
               TabBar(
                 controller: _tabController,
+                dividerColor: Colors.transparent,
+                dividerHeight: 0,
                 indicatorColor: const Color(0xFFB9FF66),
                 labelColor: const Color(0xFFB9FF66),
                 unselectedLabelColor: Colors.grey,
@@ -233,7 +252,7 @@ class _ImportShapeDialogState extends ConsumerState<ImportShapeDialog>
                     text: 'Preset Library',
                   ),
                   Tab(
-                    icon: Icon(Icons.code_rounded, size: 16),
+                    icon: Icon(Icons.file_upload_outlined, size: 16),
                     text: 'Custom SVG / Path',
                   ),
                 ],
@@ -381,10 +400,56 @@ class _ImportShapeDialogState extends ConsumerState<ImportShapeDialog>
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text(
-          'Paste SVG <path d="..." /> or path data:',
-          style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600),
+        Row(
+          children: [
+            const Expanded(
+              child: Text(
+                'SVG Code / Path:',
+                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            const SizedBox(width: 8),
+            OutlinedButton.icon(
+              onPressed: _pickSvgFile,
+              icon: const Icon(Icons.file_upload_outlined, size: 14),
+              label: Text(
+                _uploadedSvgFileName != null ? 'Re-upload' : 'Upload SVG',
+                style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
+              ),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: const Color(0xFFB9FF66),
+                side: const BorderSide(color: Color(0xFFB9FF66), width: 1),
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                minimumSize: Size.zero,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(6),
+                ),
+              ),
+            ),
+          ],
         ),
+        if (_uploadedSvgFileName != null) ...[
+          const SizedBox(height: 6),
+          Row(
+            children: [
+              const Icon(Icons.check_circle_rounded, size: 13, color: Color(0xFFB9FF66)),
+              const SizedBox(width: 4),
+              Expanded(
+                child: Text(
+                  'Imported: $_uploadedSvgFileName',
+                  style: const TextStyle(
+                    fontSize: 11,
+                    color: Color(0xFFB9FF66),
+                    fontWeight: FontWeight.w600,
+                  ),
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ],
+          ),
+        ],
         const SizedBox(height: 6),
         Expanded(
           child: TextField(
@@ -393,7 +458,7 @@ class _ImportShapeDialogState extends ConsumerState<ImportShapeDialog>
             expands: true,
             style: const TextStyle(fontFamily: 'monospace', fontSize: 11),
             decoration: InputDecoration(
-              hintText: 'e.g. M 10 80 Q 52.5 10, 95 80 T 180 80 Z',
+              hintText: 'Paste SVG code or click "Upload .SVG File" above\ne.g. <svg>...</svg> or M 10 80 Q 52.5 10, 95 80 T 180 80 Z',
               filled: true,
               fillColor: isDark ? const Color(0xFF0C0E12) : Colors.white,
               border: OutlineInputBorder(

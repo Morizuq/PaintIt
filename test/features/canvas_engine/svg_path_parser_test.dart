@@ -73,5 +73,32 @@ void main() {
       expect(bounds.width, closeTo(50.0, 1.0));
       expect(bounds.height, greaterThan(20.0));
     });
+
+    test('extracts and combines multiple <path> elements in a full SVG document', () {
+      const fullSvg = '''
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+          <path d="M 0 0 L 50 0 L 50 50 L 0 50 Z" fill="#000" />
+          <path d="M 50 50 L 100 50 L 100 100 L 50 100 Z" fill="#FFF" />
+        </svg>
+      ''';
+      final Path path = SvgPathParser.parse(fullSvg);
+      final Rect bounds = path.getBounds();
+      expect(bounds.left, closeTo(0.0, 0.1));
+      expect(bounds.top, closeTo(0.0, 0.1));
+      expect(bounds.right, closeTo(100.0, 0.1));
+      expect(bounds.bottom, closeTo(100.0, 0.1));
+    });
+
+    test('extracts and parses <polygon points="..." /> elements in an SVG document', () {
+      const svgWithPolygon = '''
+        <svg viewBox="0 0 100 100">
+          <polygon points="10,10 90,10 90,90 10,90" />
+        </svg>
+      ''';
+      final Path path = SvgPathParser.parse(svgWithPolygon);
+      final Rect bounds = path.getBounds();
+      expect(bounds.width, closeTo(80.0, 0.1));
+      expect(bounds.height, closeTo(80.0, 0.1));
+    });
   });
 }

@@ -343,16 +343,42 @@ class SvgPathParser {
 
   static String _extractPathData(String input) {
     final String trimmed = input.trim();
-    // Check if input is an SVG tag or <path d="..." />
+    final StringBuffer combined = StringBuffer();
+
+    // 1. Extract all SVG <path d="..." /> definitions
     final RegExp dAttrRegex = RegExp(
       r'''d\s*=\s*["']([^"']+)["']''',
       caseSensitive: false,
     );
-    final match = dAttrRegex.firstMatch(trimmed);
-    if (match != null && match.groupCount >= 1) {
-      return match.group(1)!;
+    final pathMatches = dAttrRegex.allMatches(trimmed);
+    for (final match in pathMatches) {
+      if (match.groupCount >= 1) {
+        combined.write(match.group(1)!);
+        combined.write(' ');
+      }
     }
-    return trimmed;
+
+    // 2. Extract <polygon points="..." /> elements
+    final RegExp polygonRegex = RegExp(
+      r'''<polygon[^>]*points\s*=\s*["']([^"']+)["'][^>]*>''',
+      caseSensitive: false,
+    );
+    for (final match in polygonRegex.allMatches(trimmed)) {
+      if (match.groupCount >= 1) {
+        final pointsRaw = match.group(1)!.trim();
+        final pointPairs = pointsRaw.split(RegExp(r'[\s,]+')).where((s) => s.isNotEmpty).toList();
+        if (pointPairs.length >= 2) {
+          combined.write('M ${pointPairs[0]} ${pointPairs[1]} ');
+          for (int p = 2; p + 1 < pointPairs.length; p += 2) {
+            combined.write('L ${pointPairs[p]} ${pointPairs[p + 1]} ');
+          }
+          combined.write('Z ');
+        }
+      }
+    }
+
+    final String result = combined.toString().trim();
+    return result.isNotEmpty ? result : trimmed;
   }
 
   static bool _isCommand(String token) {

@@ -50,6 +50,11 @@ void main() {
         await tester.tap(find.text('Smooth Heart'));
         await tester.pumpAndSettle();
 
+        // Switch to Custom SVG / Path tab
+        await tester.tap(find.text('Custom SVG / Path'));
+        await tester.pumpAndSettle();
+        expect(find.text('Upload SVG'), findsOneWidget);
+
         // Zero exceptions/overflows
         expect(tester.takeException(), isNull);
       },
@@ -172,6 +177,42 @@ void main() {
         // Must find title bar elements
         expect(find.text('Copy Dart Code'), findsOneWidget);
         expect(find.byType(CodegenModal), findsOneWidget);
+
+        // Zero exceptions/overflows
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'ImportShapeDialog renders without layout overflows on desktop screen (1200x800)',
+      (tester) async {
+        tester.view.physicalSize = const Size(1200, 800);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        await tester.pumpWidget(
+          const ProviderScope(
+            child: MaterialApp(
+              home: Scaffold(
+                body: ImportShapeDialog(),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('Import Vector Shape'), findsOneWidget);
+        expect(find.text('Preset Library'), findsOneWidget);
+
+        // Switch to Custom SVG / Path tab on desktop
+        await tester.tap(find.text('Custom SVG / Path'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Upload SVG'), findsOneWidget);
+        expect(find.text('SVG Code / Path:'), findsOneWidget);
 
         // Zero exceptions/overflows
         expect(tester.takeException(), isNull);
