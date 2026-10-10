@@ -193,7 +193,7 @@ class _CollapsedLayersPill extends StatelessWidget {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const Icon(Icons.layers_rounded, size: 20),
+                const Icon(Icons.layers_outlined, size: 20),
 
                 if (objectCount > 0) ...[
                   const SizedBox(height: 6),
@@ -252,7 +252,7 @@ class _LayersHeader extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
       child: Row(
         children: [
-          const Icon(Icons.layers_rounded, size: 15, color: Color(0xFFB9FF66)),
+          const Icon(Icons.layers_outlined, size: 15, color: Color(0xFFB9FF66)),
           const SizedBox(width: 6),
           const Text(
             'Layers',

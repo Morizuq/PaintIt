@@ -20,7 +20,7 @@ echo "Checking Flutter environment..."
 flutter --version
 
 echo "Building Flutter Web release bundle..."
-flutter build web --release
+flutter build web --release --no-tree-shake-icons
 
 echo "=============================================="
 echo "Flutter Web build completed successfully!"

@@ -281,7 +281,7 @@ class InspectorPanel extends ConsumerWidget {
                   ),
                   child: const Row(
                     children: [
-                      Icon(Icons.keyboard_command_key_rounded, size: 14),
+                      Icon(Icons.keyboard_outlined, size: 14),
                       SizedBox(width: 6),
                       Expanded(
                         child: Text(

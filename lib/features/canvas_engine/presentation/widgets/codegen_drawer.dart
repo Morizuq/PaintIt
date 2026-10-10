@@ -1088,7 +1088,7 @@ class _CodegenModalState extends ConsumerState<CodegenModal> {
                             : (_selectedScope.startsWith('group:')
                                   ? Icons.folder_special_rounded
                                   : (_selectedScope == 'custom'
-                                        ? Icons.layers_rounded
+                                        ? Icons.layers_outlined
                                         : Icons.filter_center_focus_rounded))),
                   size: 13,
                   color: isDark ? accent : const Color(0xFF1E8E3E),
