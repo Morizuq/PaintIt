@@ -209,14 +209,13 @@ class TransformEngine {
       return Offset(x, y);
     }
 
-    final List<PathCommand>? newCommands = pathObj.commands != null
-        ? pathObj.commands!.map((c) => c.mapPoints(mapPoint)).toList()
-        : null;
+    final List<PathCommand>? newCommands =
+        pathObj.commands?.map((c) => c.mapPoints(mapPoint)).toList();
 
     final Matrix4 m = Matrix4.identity()
-      ..translate(pivot.dx, pivot.dy, 0.0)
-      ..scale(flipX ? -1.0 : 1.0, flipY ? -1.0 : 1.0, 1.0)
-      ..translate(-pivot.dx, -pivot.dy, 0.0);
+      ..translateByDouble(pivot.dx, pivot.dy, 0.0, 1.0)
+      ..scaleByDouble(flipX ? -1.0 : 1.0, flipY ? -1.0 : 1.0, 1.0, 1.0)
+      ..translateByDouble(-pivot.dx, -pivot.dy, 0.0, 1.0);
 
     final Path transformedPath = pathObj.path.transform(m.storage);
 
@@ -230,14 +229,13 @@ class TransformEngine {
   static PathObject _rotatePath(PathObject pathObj, double angle, Offset pivot) {
     Offset mapPoint(Offset pt) => _rotatePoint(pt, pivot, angle);
 
-    final List<PathCommand>? newCommands = pathObj.commands != null
-        ? pathObj.commands!.map((c) => c.mapPoints(mapPoint)).toList()
-        : null;
+    final List<PathCommand>? newCommands =
+        pathObj.commands?.map((c) => c.mapPoints(mapPoint)).toList();
 
     final Matrix4 m = Matrix4.identity()
-      ..translate(pivot.dx, pivot.dy, 0.0)
+      ..translateByDouble(pivot.dx, pivot.dy, 0.0, 1.0)
       ..rotateZ(angle)
-      ..translate(-pivot.dx, -pivot.dy, 0.0);
+      ..translateByDouble(-pivot.dx, -pivot.dy, 0.0, 1.0);
 
     final Path transformedPath = pathObj.path.transform(m.storage);
 

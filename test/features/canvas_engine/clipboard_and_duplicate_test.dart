@@ -8,7 +8,6 @@ import 'package:paintit/features/canvas_engine/domain/models/canvas_clipboard.da
 import 'package:paintit/features/canvas_engine/domain/models/canvas_scene.dart';
 import 'package:paintit/features/canvas_engine/domain/models/primitives/circle_object.dart';
 import 'package:paintit/features/canvas_engine/domain/models/primitives/line_object.dart';
-import 'package:paintit/features/canvas_engine/domain/models/primitives/path_object.dart';
 import 'package:paintit/features/canvas_engine/domain/models/primitives/rectangle_object.dart';
 
 void main() {

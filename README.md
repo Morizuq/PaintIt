@@ -68,6 +68,24 @@
 - **Icon Font Tree-Shaking**: Stripped 1.88 MB of unused font bloat (`CupertinoIcons.ttf` reduced by 99.4%, `MaterialIcons-Regular.otf` by 99.0%).
 - **Immutable Cache & COOP Headers**: Optimized Netlify caching headers for `.wasm` and `.js` chunks with `Cross-Origin-Opener-Policy: same-origin`.
 
+### 7. 🔄 2D Affine Matrix Transforms & Intuitive Rotation Wheel
+- **Arbitrary Center-Pivot Matrix Transformation**: Implements rigid-body 2D affine matrix math ($M = T(x_c, y_c) \cdot R(\theta) \cdot T(-x_c, -y_c)$) rotating rectangles, circles, arcs, and arbitrary vector paths without geometric distortion.
+- **Interactive Polar Rotation Dial**: Custom radial wheel widget displaying swept translucent angular sectors, major/minor tick marks, draggable indicator needle, center degree readout, reset button, and magnetic snapping at $45^\circ$ diagonal intervals ($0^\circ, 45^\circ, 90^\circ, 135^\circ, 180^\circ, 225^\circ, 270^\circ, 315^\circ$).
+- **On-Canvas Rotation Stalk & Live Overlay**: Extends the bounding box selection with an interactive top stalk handle (`bounds.top - 22.0 / zoom`), projecting a real-time swept arc and degree badge directly on the canvas during drag.
+- **60fps Draft Previews**: Employs an interactive drafting layer that streams smooth transformations without polluting the undo/redo history, committing a single atomic `TransformObjectsCommand` on pointer release.
+
+### 8. 🔀 Vector Path Node Editing & Direct Bézier Sculpting
+- **Shape-to-Path Conversion (`ConvertToCurvePathCommand`)**: Decomposes closed geometric primitives (e.g. circles, ellipses, rectangles) into editable cubic Bézier curve paths with calculated control tangents.
+- **Anchor Point & Tangent Whisker Manipulation**: Vector node engine (`PathNode`, `PathNodeEngine`) provides sharp, smooth, and symmetric tangent editing with directional whiskers.
+- **Interactive In-Place Sculpting**: Allows selecting and dragging individual anchor vertices directly in `SelectTool` and dedicated `PathEditTool`, with hit-testing tolerance for precise anchor manipulation.
+- **Topology-Preserving Path Regeneration**: Dynamically synthesizes Flutter `Path` instances and standards-compliant SVG path data upon vertex modification while maintaining full undo/redo integrity.
+
+### 9. 📑 Layer Hierarchy Ordering & Clipboard Cloning Engine
+- **Z-Index Layer Reordering**: Complete layer reordering engine (`LayerOrderingEngine`) supporting `bringToFront`, `sendToBack`, `bringForward`, and `sendBackward` with strict index bounds checking.
+- **Atomic History Dispatch**: All layer permutations are encapsulated within `ReorderLayerCommand`, ensuring single-step reversible z-ordering.
+- **Multi-Selection Clipboard Engine**: `CanvasClipboard` provides copy, cut, paste, and duplicate (`Ctrl+C`, `Ctrl+V`, `Ctrl+D` / `Cmd`) operations.
+- **Cascading Offset & UUID Re-Generation**: Clones preserve geometry and layer order while applying a cascading spatial offset (+20px, +20px) to prevent occlusive overlap, generating cryptographic UUIDs for all cloned entities.
+
 ---
 
 ## Architecture & Design
@@ -86,16 +104,26 @@ lib/
 │   │   ├── image_contour_tracer.dart   # Vector contour extraction & smoothing
 │   │   └── image_bg_remover.dart       # Raster background removal pipeline
 │   ├── domain/                     # Pure domain entities, commands, and tools
-│   │   ├── commands/               # Command pattern implementations (Add, Move, Resize)
+│   │   ├── commands/               # Command pattern implementations
+│   │   │   ├── add_object_command.dart
+│   │   │   ├── transform_objects_command.dart
+│   │   │   ├── reorder_layer_command.dart
+│   │   │   ├── convert_to_curve_path_command.dart
+│   │   │   └── duplicate_objects_command.dart
 │   │   ├── models/                 # CanvasScene, CanvasObject, Viewport, PaintConfig
-│   │   │   └── primitives/         # PathObject, CircleObject, RectangleObject, ArcObject
-│   │   └── tools/                  # SelectTool, PenTool, RectangleTool, CircleTool, etc.
+│   │   │   ├── affine_transform_2d.dart    # 2D matrix transformation engine
+│   │   │   ├── layer_ordering_engine.dart  # Z-index ordering algorithms
+│   │   │   ├── path_node_engine.dart       # Vector node & tangent spline engine
+│   │   │   ├── path_node.dart              # Anchor vertex & tangent models
+│   │   │   └── primitives/                 # PathObject, CircleObject, RectangleObject, ArcObject
+│   │   └── tools/                  # SelectTool, PathEditTool, PenTool, RectangleTool, CircleTool, etc.
 │   └── presentation/               # UI widgets, canvas painters, and modals
-│       ├── widgets/                # Export Studio, ImageUploadModal, Toolbar, Minimap
+│       ├── widgets/                # Export Studio, InspectorPanel, RotationDialWidget, Toolbar, Minimap
+│       │   ├── rotation_dial_widget.dart   # Polar coordinate rotation wheel
 │       │   ├── code_preview_viewport.dart  # Windowed code editor with O(1) gutter
 │       │   ├── syntax_highlighter.dart     # Static regex tokenizer & highlighter
-│       │   └── export_tabs/        # SvgExportView, PngExportView tabs
-│       └── painters/               # Active canvas, grid, and selection highlight painters
+│       │   └── export_tabs/                # SvgExportView, PngExportView tabs
+│       └── painters/               # Active canvas, grid, and selection/rotation overlay painters
 └── shared/
     └── design_system/              # Tokens, themes, typography, and color palettes
 ```
@@ -138,10 +166,10 @@ lib/
 Ensure code quality and test coverage:
 
 ```bash
-# Run static analysis (zero issues)
+# Run static analysis (zero warnings, zero errors)
 flutter analyze
 
-# Run unit and widget test suite (125 tests passing)
+# Run unit and widget test suite (165 tests passing across 23 test suites)
 flutter test
 ```
 
@@ -150,3 +178,4 @@ flutter test
 ## License
 
 This project is licensed under the MIT License - see the LICENSE file for details.
+

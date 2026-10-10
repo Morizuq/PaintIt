@@ -853,6 +853,7 @@
         <li><a href="#code-generator">Dart Code Generation Engine <span class="nav-badge">08</span></a></li>
         <li><a href="#interview-defense">Senior Interview Masterclass <span class="nav-badge">09</span></a></li>
         <li><a href="#technical-trade-offs">Technical Trade-offs & Invariants <span class="nav-badge">10</span></a></li>
+        <li><a href="#transforms-vector-nodes">Affine 2D, Rotations & Spline Nodes <span class="nav-badge">11</span></a></li>
       </ul>
     </aside>
 
@@ -1762,6 +1763,115 @@
             </p>
           </div>
         </div>
+      </section>
+
+      <!-- Section 11: 2D Affine Transforms, Polar Dial Wheels & Vector Spline Nodes -->
+      <section id="transforms-vector-nodes" class="prose-section">
+        <div class="section-eyebrow">Section 11</div>
+        <h2>2D Affine Transforms, Polar Dial Wheels & Vector Spline Nodes</h2>
+
+        <p>
+          Moving beyond rigid axis-aligned bounding boxes (AABBs), modern vector graphics require arbitrary angular orientations, continuous rotational transformations around center pivots, and fine-grained Bézier spline node sculpting. Below is the rigorous mathematical and architectural framework powering PaintIt's transformation and vector node engines.
+        </p>
+
+        <!-- Subsection 1: 2D Affine Matrix Transformation -->
+        <h3 style="margin-top: 2rem; margin-bottom: 0.75rem; color: var(--text-heading);">1. 2D Affine Matrix Transformation around Arbitrary Pivots</h3>
+        <p>
+          In 2D Euclidean space, rotating a shape around its own center $(x_c, y_c)$ requires translating the center to the origin, applying rotation by angle $\theta$, and translating back. In homogeneous coordinates:
+        </p>
+
+        <!-- Equation 11.1 -->
+        <div class="formula-card">
+          <div class="formula-header">
+            <span class="equation-title">Compound Pivot Rotation Matrix Formulation</span>
+            <span class="equation-tag">Eq. 11.1</span>
+          </div>
+          <div class="formula-math">
+            $$\mathbf{M} = \mathbf{T}(x_c, y_c) \cdot \mathbf{R}(\theta) \cdot \mathbf{T}(-x_c, -y_c) = \begin{bmatrix} \cos\theta & -\sin\theta & x_c(1 - \cos\theta) + y_c\sin\theta \\ \sin\theta & \cos\theta & y_c(1 - \cos\theta) - x_c\sin\theta \\ 0 & 0 & 1 \end{bmatrix}$$
+          </div>
+          <span class="formula-caption">Any point $\mathbf{P} = [x, y, 1]^T$ in the object is transformed into $\mathbf{P}' = \mathbf{M} \cdot \mathbf{P}$.</span>
+        </div>
+
+        <p>
+          For accurate hit-testing on rotated primitives, instead of transforming every geometry check into world space, we invert the matrix $\mathbf{M}^{-1} = \mathbf{T}(x_c, y_c) \cdot \mathbf{R}(-\theta) \cdot \mathbf{T}(-x_c, -y_c)$ and project the mouse query point back into the object's unrotated local coordinate frame:
+        </p>
+
+        <div class="formula-card">
+          <div class="formula-header">
+            <span class="equation-title">Inverse Coordinate Hit-Testing Projection</span>
+            <span class="equation-tag">Eq. 11.2</span>
+          </div>
+          <div class="formula-math">
+            $$\mathbf{P}_{\text{local}} = \mathbf{M}^{-1} \cdot \mathbf{P}_{\text{world}}$$
+          </div>
+          <span class="formula-caption">Allows $O(1)$ native axis-aligned bounding tests (e.g. standard circle and rectangle radius formulas) on arbitrarily rotated geometry.</span>
+        </div>
+
+        <!-- Subsection 2: Polar Dial Geometry -->
+        <h3 style="margin-top: 2.5rem; margin-bottom: 0.75rem; color: var(--text-heading);">2. Polar Dial Wheel & Magnetic Octant Snapping</h3>
+        <p>
+          The circular rotation dial (<code>RotationDialWidget</code>) and on-canvas rotation stalk calculate angular deviations using 2-argument arc tangent ($\text{atan2}$) converted from screen radians to degrees:
+        </p>
+
+        <div class="formula-card">
+          <div class="formula-header">
+            <span class="equation-title">Continuous Heading Angle & Magnetic Snap</span>
+            <span class="equation-tag">Eq. 11.3</span>
+          </div>
+          <div class="formula-math">
+            $$\theta_{\text{raw}} = \operatorname{atan2}(y - y_0, x - x_0) \cdot \frac{180^\circ}{\pi}, \quad \theta_{\text{deg}} = (\theta_{\text{raw}} \pmod{360^\circ} + 360^\circ) \pmod{360^\circ}$$
+          </div>
+          <span class="formula-caption">If $|\theta_{\text{deg}} - k \cdot 45^\circ| \le 6.0^\circ$ for $k \in \{0, 1, \dots, 7\}$, the angle snaps magnetically to the nearest diagonal/orthogonal step.</span>
+        </div>
+
+        <div class="card-grid">
+          <div class="card">
+            <span class="card-tag">AFFINE ENGINE</span>
+            <h4>Live Draft Buffering</h4>
+            <p>
+              During active drag, transformations are rendered into a high-performance draft buffer at 60fps. The undo/redo command history is not polluted on every move event; a single atomic <code>TransformObjectsCommand</code> is dispatched only on pointer release.
+            </p>
+          </div>
+          <div class="card">
+            <span class="card-tag">CANVAS OVERLAY</span>
+            <h4>Rotation Stalk & Badge</h4>
+            <p>
+              An interactive rotation stalk projects at <code>bounds.top - 22.0 / zoom</code>. As users drag, Skia paints a swept radial arc and a dynamic degree badge directly above the shape, providing intuitive tactile feedback.
+            </p>
+          </div>
+        </div>
+
+        <!-- Subsection 3: Vector Path Node Topology -->
+        <h3 style="margin-top: 2.5rem; margin-bottom: 0.75rem; color: var(--text-heading);">3. Vector Path Node Topology & Direct Bézier Sculpting</h3>
+        <p>
+          Converting rigid geometric shapes into organic logos requires decomposing standard geometries into cubic Bézier splines (<code>PathNode</code> and <code>PathNodeEngine</code>). Each curve segment between consecutive anchor nodes $\mathbf{P}_0$ and $\mathbf{P}_3$ is governed by two control tangents $\mathbf{P}_1$ and $\mathbf{P}_2$:
+        </p>
+
+        <!-- Equation 11.4 -->
+        <div class="formula-card">
+          <div class="formula-header">
+            <span class="equation-title">Parametric Cubic Bézier Curve Equation</span>
+            <span class="equation-tag">Eq. 11.4</span>
+          </div>
+          <div class="formula-math">
+            $$\mathbf{B}(t) = (1-t)^3 \mathbf{P}_0 + 3(1-t)^2 t \mathbf{P}_1 + 3(1-t) t^2 \mathbf{P}_2 + t^3 \mathbf{P}_3, \quad t \in [0, 1]$$
+          </div>
+          <span class="formula-caption">Direct manipulation of anchor points $\mathbf{P}_0, \mathbf{P}_3$ or tangent whiskers $\mathbf{P}_1, \mathbf{P}_2$ deforms the curve smoothly while preserving continuity.</span>
+        </div>
+
+        <p>
+          When users click <em>Convert to Curve Path</em> on circles or rectangles (<code>ConvertToCurvePathCommand</code>), the engine extracts cardinal vertices and initializes smooth tangent handles ($\kappa = \frac{4(\sqrt{2}-1)}{3} \approx 0.55228$). Selecting anchor nodes in <code>PathEditTool</code> reveals interactive control handles for sculpting shapes into custom contours (e.g. apple dips, waves, or typography).
+        </p>
+
+        <!-- Subsection 4: Layer Hierarchy & Clipboard Engine -->
+        <h3 style="margin-top: 2.5rem; margin-bottom: 0.75rem; color: var(--text-heading);">4. Layer Ordering Invariants & Clipboard Cloning Engine</h3>
+        <p>
+          PaintIt maintains strict z-ordering and deep object cloning invariants:
+        </p>
+        <ul style="padding-left: 1.5rem; margin-top: 0.5rem; color: var(--text-secondary); line-height: 1.8;">
+          <li><strong>Z-Index Layer Reordering (<code>LayerOrderingEngine</code>):</strong> Supports <code>bringToFront</code>, <code>sendToBack</code>, <code>bringForward</code>, and <code>sendBackward</code>. Reordering operations are bounded by $O(N)$ permutation passes and dispatched as single-step <code>ReorderLayerCommand</code> instances.</li>
+          <li><strong>Clipboard Cloning Engine (<code>CanvasClipboard</code>):</strong> Provides copy, cut, paste, and duplicate (<code>Ctrl+C</code>, <code>Ctrl+V</code>, <code>Ctrl+D</code>). To prevent visual occlusion, pasted copies apply an automatic spatial offset $(+20\,\text{px}, +20\,\text{px})$ and generate fresh UUIDs while preserving all geometric and styling properties.</li>
+        </ul>
       </section>
 
       <!-- Footer -->

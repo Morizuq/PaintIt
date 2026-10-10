@@ -73,7 +73,7 @@ class AffineTransform2D {
     final Matrix4 m = Matrix4.identity();
 
     // 1. World translation to pivot point
-    m.translate(position.dx + pivot.dx, position.dy + pivot.dy, 0.0);
+    m.translateByDouble(position.dx + pivot.dx, position.dy + pivot.dy, 0.0, 1.0);
 
     // 2. Optional 2.5D perspective tilt
     if (has25DTilt) {
@@ -89,11 +89,11 @@ class AffineTransform2D {
 
     // 4. Scaling & Inversion
     if (scaleX != 1.0 || scaleY != 1.0) {
-      m.scale(scaleX, scaleY, 1.0);
+      m.scaleByDouble(scaleX, scaleY, 1.0, 1.0);
     }
 
     // 5. Shift back by pivot
-    m.translate(-pivot.dx, -pivot.dy, 0.0);
+    m.translateByDouble(-pivot.dx, -pivot.dy, 0.0, 1.0);
 
     return m;
   }
