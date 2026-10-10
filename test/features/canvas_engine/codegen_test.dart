@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:paintit/features/canvas_engine/application/canvas_controller.dart';
 import 'package:paintit/features/canvas_engine/application/dart_code_generator.dart';
-import 'package:paintit/features/canvas_engine/presentation/widgets/syntax_highlighter.dart';
+import 'package:paintit/features/canvas_engine/domain/commands/add_objects_command.dart';
+import 'package:paintit/features/canvas_engine/domain/commands/group_objects_command.dart';
 import 'package:paintit/features/canvas_engine/domain/models/canvas_scene.dart';
 import 'package:paintit/features/canvas_engine/domain/models/paint_config.dart';
 import 'package:paintit/features/canvas_engine/domain/models/path_command.dart';
@@ -10,6 +13,8 @@ import 'package:paintit/features/canvas_engine/domain/models/primitives/circle_o
 import 'package:paintit/features/canvas_engine/domain/models/primitives/line_object.dart';
 import 'package:paintit/features/canvas_engine/domain/models/primitives/path_object.dart';
 import 'package:paintit/features/canvas_engine/domain/models/primitives/rectangle_object.dart';
+import 'package:paintit/features/canvas_engine/presentation/widgets/codegen_drawer.dart';
+import 'package:paintit/features/canvas_engine/presentation/widgets/syntax_highlighter.dart';
 
 void main() {
   group('DartCodeGenerator', () {
@@ -269,6 +274,68 @@ void main() {
       expect(rawCode, isNot(contains('StatelessWidget')));
       expect(rawCode, contains('canvas.drawRect('));
     });
+
+    test('generateFullWidget preserves group hierarchy with doc comments and scoped blocks', () {
+      final arc1 = RectangleObject(
+        id: 'arc_1',
+        position: const Offset(10, 10),
+        size: const Size(40, 40),
+      );
+      final arc2 = RectangleObject(
+        id: 'arc_2',
+        position: const Offset(60, 10),
+        size: const Size(40, 40),
+      );
+      final circle = CircleObject(
+        id: 'circle_1',
+        position: const Offset(50, 50),
+        radius: 20,
+      );
+
+      final scene = CanvasScene(
+        objects: [arc1, arc2, circle],
+        groups: {
+          'group_sh': {'arc_1', 'arc_2', 'circle_1'},
+        },
+        groupNames: {
+          'group_sh': 'Sharringan',
+        },
+      );
+
+      final code = DartCodeGenerator.generateFullWidget(scene);
+
+      expect(code, contains('/// Groups: Sharringan (3 objects)'));
+      expect(code, contains('// ─── Group: Sharringan (3 objects) ───'));
+      expect(code, contains('// Rectangle: arc_1'));
+      expect(code, contains('// Rectangle: arc_2'));
+      expect(code, contains('// Circle: circle_1'));
+    });
+
+    test('generateFullWidget supports rawSnippet format with group annotations', () {
+      final arc1 = RectangleObject(
+        id: 'arc_1',
+        position: const Offset(10, 10),
+        size: const Size(40, 40),
+      );
+      final scene = CanvasScene(
+        objects: [arc1],
+        groups: {
+          'group_sh': {'arc_1'},
+        },
+        groupNames: {
+          'group_sh': 'Sharringan',
+        },
+      );
+
+      final rawCode = DartCodeGenerator.generateFullWidget(
+        scene,
+        targetObjects: [arc1],
+        format: VectorExportFormat.rawSnippet,
+      );
+
+      expect(rawCode, contains('// ─── Group: Sharringan ───'));
+      expect(rawCode, contains('canvas.drawRect('));
+    });
   });
 
   group('DartSyntaxHighlighter', () {
@@ -284,5 +351,76 @@ void main() {
       final commentSpan = spans.firstWhere((s) => s.text?.contains('//') ?? false);
       expect(commentSpan.style?.fontStyle, FontStyle.italic);
     });
+  });
+
+  group('CodegenModal Group Scoping Tests', () {
+    testWidgets(
+      'CodegenModal exposes persistent groups in scope dropdown and layer tray',
+      (tester) async {
+        tester.view.physicalSize = const Size(1200, 800);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        final rect1 = RectangleObject(
+          id: 'arc_1',
+          position: const Offset(10, 10),
+          size: const Size(40, 40),
+        );
+        final circle1 = CircleObject(
+          id: 'circle_1',
+          position: const Offset(60, 60),
+          radius: 20,
+        );
+
+        final container = ProviderContainer();
+        final controller = container.read(canvasControllerProvider.notifier);
+        controller.executeCommand(
+          AddObjectsCommand(addedObjects: [rect1, circle1]),
+        );
+        controller.executeCommand(
+          GroupObjectsCommand(
+            groupId: 'group_sh',
+            memberIds: {'arc_1', 'circle_1'},
+          ),
+        );
+        controller.renameGroup('group_sh', 'Sharringan');
+
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: const MaterialApp(
+              home: Scaffold(
+                body: CodegenModal(),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Verify the group was auto-selected and its name auto-populated
+        expect(find.text('Sharringan (2)'), findsWidgets);
+        expect(find.text('SharringanWidget'), findsOneWidget);
+
+        // Open scope dropdown to inspect all options
+        await tester.tap(find.text('Sharringan (2)').first);
+        await tester.pumpAndSettle();
+
+        // Must find All Objects option in dropdown
+        expect(find.text('All Objects (2)'), findsOneWidget);
+
+        // Select All Objects
+        await tester.tap(find.text('All Objects (2)'));
+        await tester.pumpAndSettle();
+
+        // Scope changes and class name resets to PaintItSceneWidget
+        expect(find.text('PaintItSceneWidget'), findsOneWidget);
+
+        // Zero exceptions
+        expect(tester.takeException(), isNull);
+      },
+    );
   });
 }

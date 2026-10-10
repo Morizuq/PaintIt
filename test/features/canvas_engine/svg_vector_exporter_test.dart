@@ -180,5 +180,35 @@ void main() {
       expect(svg, contains('id="first"'));
       expect(svg, isNot(contains('id="second"')));
     });
+
+    test('exports grouped objects enclosed inside SVG <g> tags with group name and id', () {
+      final rect1 = RectangleObject(
+        id: 'rect_1',
+        position: const Offset(10, 10),
+        size: const Size(50, 50),
+      );
+      final circle1 = CircleObject(
+        id: 'circle_1',
+        position: const Offset(70, 70),
+        radius: 25,
+      );
+
+      final scene = CanvasScene(
+        objects: [rect1, circle1],
+        groups: {
+          'group_sh': {'rect_1', 'circle_1'},
+        },
+        groupNames: {
+          'group_sh': 'Sharringan',
+        },
+      );
+
+      final svg = SvgVectorExporter.export(scene: scene);
+
+      expect(svg, contains('<g id="group_sh" data-name="Sharringan">'));
+      expect(svg, contains('<rect id="rect_1"'));
+      expect(svg, contains('<circle id="circle_1"'));
+      expect(svg, contains('</g>'));
+    });
   });
 }

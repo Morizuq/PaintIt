@@ -6,6 +6,7 @@ import 'package:paintit/features/canvas_engine/application/canvas_controller.dar
 import 'package:paintit/features/canvas_engine/application/canvas_file_saver.dart';
 import 'package:paintit/features/canvas_engine/application/dart_code_generator.dart';
 import 'package:paintit/features/canvas_engine/domain/models/canvas_object.dart';
+import 'package:paintit/features/canvas_engine/domain/models/canvas_scene.dart';
 import 'package:paintit/features/canvas_engine/presentation/widgets/export_tabs/png_export_view.dart';
 import 'package:paintit/features/canvas_engine/presentation/widgets/export_tabs/svg_export_view.dart';
 import 'package:paintit/features/canvas_engine/presentation/widgets/code_preview_viewport.dart';
@@ -50,11 +51,29 @@ class _CodegenModalState extends ConsumerState<CodegenModal> {
     String defaultName = 'PaintItSceneWidget';
 
     if (scene.selectedIds.isNotEmpty) {
-      _selectedScope = 'selected';
-      _customLayerIds = Set<String>.from(scene.selectedIds);
-      final firstObj = scene.selectedObject;
-      if (firstObj != null) {
-        defaultName = DartCodeGenerator.sanitizeClassName(firstObj.id);
+      // Check if current selection matches a group
+      String? matchedGroupId;
+      for (final entry in scene.groups.entries) {
+        if (entry.value.length == scene.selectedIds.length &&
+            entry.value.containsAll(scene.selectedIds)) {
+          matchedGroupId = entry.key;
+          break;
+        }
+      }
+
+      if (matchedGroupId != null) {
+        _selectedScope = 'group:$matchedGroupId';
+        _customLayerIds = Set<String>.from(scene.groups[matchedGroupId]!);
+        final groupName = scene.getGroupName(matchedGroupId);
+        final clean = DartCodeGenerator.sanitizeClassName(groupName);
+        defaultName = clean.endsWith('Widget') ? clean : '${clean}Widget';
+      } else {
+        _selectedScope = 'selected';
+        _customLayerIds = Set<String>.from(scene.selectedIds);
+        final firstObj = scene.selectedObject;
+        if (firstObj != null) {
+          defaultName = DartCodeGenerator.sanitizeClassName(firstObj.id);
+        }
       }
     } else {
       _selectedScope = 'all';
@@ -83,6 +102,7 @@ class _CodegenModalState extends ConsumerState<CodegenModal> {
   }
 
   List<CanvasObject> _resolveTargetObjects(
+    CanvasScene scene,
     List<CanvasObject> allObjects,
     Set<String> selectedIds,
   ) {
@@ -98,6 +118,13 @@ class _CodegenModalState extends ConsumerState<CodegenModal> {
           .where((o) => selectedIds.contains(o.id))
           .toList();
       return selected.isNotEmpty ? selected : allObjects;
+    } else if (_selectedScope.startsWith('group:')) {
+      final groupId = _selectedScope.substring(6);
+      final memberIds = scene.groups[groupId] ?? const {};
+      final groupObjects = allObjects
+          .where((o) => memberIds.contains(o.id))
+          .toList();
+      return groupObjects.isNotEmpty ? groupObjects : allObjects;
     } else {
       final match = allObjects.where((o) => o.id == _selectedScope).toList();
       return match.isNotEmpty ? match : allObjects;
@@ -105,12 +132,18 @@ class _CodegenModalState extends ConsumerState<CodegenModal> {
   }
 
   String _validateScopeValue(
+    CanvasScene scene,
     List<CanvasObject> allObjects,
     Set<String> selectedIds,
   ) {
     if (_selectedScope == 'all') return 'all';
     if (_selectedScope == 'selected') {
       return selectedIds.isNotEmpty ? 'selected' : 'all';
+    }
+    if (_selectedScope.startsWith('group:')) {
+      final groupId = _selectedScope.substring(6);
+      if (scene.groups.containsKey(groupId)) return _selectedScope;
+      return 'all';
     }
     if (_selectedScope == 'custom') return 'custom';
     final exists = allObjects.any((o) => o.id == _selectedScope);
@@ -216,6 +249,7 @@ class _CodegenModalState extends ConsumerState<CodegenModal> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     final targetObjects = _resolveTargetObjects(
+      scene,
       scene.objects,
       scene.selectedIds,
     );
@@ -524,6 +558,7 @@ class _CodegenModalState extends ConsumerState<CodegenModal> {
                     child: DropdownButtonHideUnderline(
                       child: DropdownButton<String>(
                         value: _validateScopeValue(
+                          scene,
                           scene.objects,
                           scene.selectedIds,
                         ),
@@ -568,6 +603,27 @@ class _CodegenModalState extends ConsumerState<CodegenModal> {
                                 ],
                               ),
                             ),
+                          for (final entry in scene.groups.entries)
+                            DropdownMenuItem(
+                              value: 'group:${entry.key}',
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const Icon(
+                                    Icons.folder_rounded,
+                                    size: 14,
+                                    color: Color(0xFFB9FF66),
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Text(
+                                    '${scene.getGroupName(entry.key)} (${entry.value.length})',
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
                           DropdownMenuItem(
                             value: 'custom',
                             child: Row(
@@ -602,6 +658,11 @@ class _CodegenModalState extends ConsumerState<CodegenModal> {
                             _selectedScope = newScope;
                             if (newScope == 'custom') {
                               _layerTrayExpanded = true;
+                            } else if (newScope.startsWith('group:')) {
+                              final gid = newScope.substring(6);
+                              _customLayerIds = Set<String>.from(
+                                scene.groups[gid] ?? const {},
+                              );
                             }
                             if (!_userEditedName) {
                               if (newScope == 'all') {
@@ -616,6 +677,15 @@ class _CodegenModalState extends ConsumerState<CodegenModal> {
                                     DartCodeGenerator.sanitizeClassName(
                                       first.id,
                                     );
+                              } else if (newScope.startsWith('group:')) {
+                                final gid = newScope.substring(6);
+                                final gName = scene.getGroupName(gid);
+                                final clean =
+                                    DartCodeGenerator.sanitizeClassName(gName);
+                                _classNameController.text =
+                                    clean.endsWith('Widget')
+                                    ? clean
+                                    : '${clean}Widget';
                               } else if (newScope == 'custom') {
                                 _classNameController.text =
                                     'CustomVectorGraphic';
@@ -818,96 +888,181 @@ class _CodegenModalState extends ConsumerState<CodegenModal> {
                     ],
                   ),
                   const SizedBox(height: 8),
+                  if (scene.groups.isNotEmpty) ...[
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [
+                        for (final entry in scene.groups.entries) ...[
+                          Builder(
+                            builder: (context) {
+                              final gid = entry.key;
+                              final gName = scene.getGroupName(gid);
+                              final members = entry.value;
+                              final allSelected =
+                                  members.isNotEmpty &&
+                                  members.every(
+                                    (id) => _customLayerIds.contains(id),
+                                  );
+                              final someSelected =
+                                  !allSelected &&
+                                  members.any(
+                                    (id) => _customLayerIds.contains(id),
+                                  );
+
+                              return ActionChip(
+                                avatar: Icon(
+                                  allSelected
+                                      ? Icons.folder_rounded
+                                      : (someSelected
+                                            ? Icons.folder_open_rounded
+                                            : Icons.folder_outlined),
+                                  size: 14,
+                                  color: allSelected
+                                      ? const Color(0xFF0B0C0F)
+                                      : const Color(0xFFB9FF66),
+                                ),
+                                label: Text(
+                                  '$gName (${members.length})',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w600,
+                                    color: allSelected
+                                        ? const Color(0xFF0B0C0F)
+                                        : null,
+                                  ),
+                                ),
+                                backgroundColor: allSelected
+                                    ? const Color(0xFFB9FF66)
+                                    : const Color(
+                                        0xFFB9FF66,
+                                      ).withValues(alpha: 0.12),
+                                onPressed: () {
+                                  setState(() {
+                                    final updated = Set<String>.from(
+                                      _customLayerIds,
+                                    );
+                                    if (allSelected) {
+                                      updated.removeAll(members);
+                                    } else {
+                                      updated.addAll(members);
+                                    }
+                                    _customLayerIds = updated;
+                                    _selectedScope = 'custom';
+                                  });
+                                },
+                              );
+                            },
+                          ),
+                        ],
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                  ],
                   SingleChildScrollView(
                     scrollDirection: Axis.horizontal,
                     child: Row(
                       children: [
                         for (final obj in scene.objects) ...[
-                          GestureDetector(
-                            onTap: () {
-                              setState(() {
-                                final updated = Set<String>.from(
-                                  _customLayerIds,
-                                );
-                                if (updated.contains(obj.id)) {
-                                  updated.remove(obj.id);
-                                } else {
-                                  updated.add(obj.id);
-                                }
-                                _customLayerIds = updated;
-                                _selectedScope = 'custom';
-                              });
-                            },
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 10,
-                                vertical: 6,
-                              ),
-                              decoration: BoxDecoration(
-                                color: _customLayerIds.contains(obj.id)
-                                    ? (isDark
-                                          ? const Color(0xFF21262D)
-                                          : Colors.white)
-                                    : Colors.transparent,
-                                borderRadius: BorderRadius.circular(6),
-                                border: Border.all(
-                                  color: _customLayerIds.contains(obj.id)
-                                      ? accent
-                                      : (isDark
-                                            ? Colors.white12
-                                            : Colors.black12),
-                                  width: _customLayerIds.contains(obj.id)
-                                      ? 1.5
-                                      : 1.0,
-                                ),
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(
-                                    _customLayerIds.contains(obj.id)
-                                        ? Icons.check_box_rounded
-                                        : Icons.check_box_outline_blank_rounded,
-                                    size: 14,
+                          Builder(
+                            builder: (context) {
+                              final groupForObj = scene.getGroupIdForObject(
+                                obj.id,
+                              );
+                              final groupName = groupForObj != null
+                                  ? scene.getGroupName(groupForObj)
+                                  : null;
+
+                              return GestureDetector(
+                                onTap: () {
+                                  setState(() {
+                                    final updated = Set<String>.from(
+                                      _customLayerIds,
+                                    );
+                                    if (updated.contains(obj.id)) {
+                                      updated.remove(obj.id);
+                                    } else {
+                                      updated.add(obj.id);
+                                    }
+                                    _customLayerIds = updated;
+                                    _selectedScope = 'custom';
+                                  });
+                                },
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                    vertical: 6,
+                                  ),
+                                  decoration: BoxDecoration(
                                     color: _customLayerIds.contains(obj.id)
                                         ? (isDark
-                                              ? accent
-                                              : const Color(0xFF1E8E3E))
-                                        : (isDark
-                                              ? Colors.white38
-                                              : Colors.black38),
+                                              ? const Color(0xFF21262D)
+                                              : Colors.white)
+                                        : Colors.transparent,
+                                    borderRadius: BorderRadius.circular(6),
+                                    border: Border.all(
+                                      color: _customLayerIds.contains(obj.id)
+                                          ? accent
+                                          : (isDark
+                                                ? Colors.white12
+                                                : Colors.black12),
+                                      width: _customLayerIds.contains(obj.id)
+                                          ? 1.5
+                                          : 1.0,
+                                    ),
                                   ),
-                                  const SizedBox(width: 6),
-                                  Container(
-                                    width: 10,
-                                    height: 10,
-                                    decoration: BoxDecoration(
-                                      color: obj.paintConfig.color,
-                                      shape: BoxShape.circle,
-                                      border: Border.all(
-                                        color: Colors.white24,
-                                        width: 0.5,
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(
+                                        _customLayerIds.contains(obj.id)
+                                            ? Icons.check_box_rounded
+                                            : Icons
+                                                  .check_box_outline_blank_rounded,
+                                        size: 14,
+                                        color: _customLayerIds.contains(obj.id)
+                                            ? (isDark
+                                                  ? accent
+                                                  : const Color(0xFF1E8E3E))
+                                            : (isDark
+                                                  ? Colors.white38
+                                                  : Colors.black38),
                                       ),
-                                    ),
+                                      const SizedBox(width: 6),
+                                      Container(
+                                        width: 10,
+                                        height: 10,
+                                        decoration: BoxDecoration(
+                                          color: obj.paintConfig.color,
+                                          shape: BoxShape.circle,
+                                          border: Border.all(
+                                            color: Colors.white24,
+                                            width: 0.5,
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 6),
+                                      Text(
+                                        groupName != null
+                                            ? '${obj.id} ($groupName)'
+                                            : obj.id,
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          fontFamily: 'monospace',
+                                          fontWeight:
+                                              _customLayerIds.contains(obj.id)
+                                              ? FontWeight.w700
+                                              : FontWeight.w500,
+                                          color: isDark
+                                              ? Colors.white
+                                              : const Color(0xFF24292F),
+                                        ),
+                                      ),
+                                    ],
                                   ),
-                                  const SizedBox(width: 6),
-                                  Text(
-                                    obj.id,
-                                    style: TextStyle(
-                                      fontSize: 11,
-                                      fontFamily: 'monospace',
-                                      fontWeight:
-                                          _customLayerIds.contains(obj.id)
-                                          ? FontWeight.w700
-                                          : FontWeight.w500,
-                                      color: isDark
-                                          ? Colors.white
-                                          : const Color(0xFF24292F),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
+                                ),
+                              );
+                            },
                           ),
                           const SizedBox(width: 6),
                         ],
@@ -930,9 +1085,11 @@ class _CodegenModalState extends ConsumerState<CodegenModal> {
                       ? Icons.auto_awesome_mosaic_outlined
                       : (_selectedScope == 'selected'
                             ? Icons.checklist_rtl_rounded
-                            : (_selectedScope == 'custom'
-                                  ? Icons.layers_rounded
-                                  : Icons.filter_center_focus_rounded)),
+                            : (_selectedScope.startsWith('group:')
+                                  ? Icons.folder_special_rounded
+                                  : (_selectedScope == 'custom'
+                                        ? Icons.layers_rounded
+                                        : Icons.filter_center_focus_rounded))),
                   size: 13,
                   color: isDark ? accent : const Color(0xFF1E8E3E),
                 ),
@@ -940,12 +1097,16 @@ class _CodegenModalState extends ConsumerState<CodegenModal> {
                 Expanded(
                   child: Text(
                     _selectedScope == 'all'
-                        ? 'Composite Scene: Combining all ${scene.objects.length} canvas objects into one unified Flutter widget.'
+                        ? (scene.groups.isNotEmpty
+                              ? 'Composite Scene: Combining ${scene.objects.length} objects across ${scene.groups.length} group(s) into one unified Flutter widget.'
+                              : 'Composite Scene: Combining all ${scene.objects.length} canvas objects into one unified Flutter widget.')
                         : (_selectedScope == 'selected'
                               ? 'Selection Scope: Bundling ${scene.selectedIds.length} selected objects with a shared viewBox.'
-                              : (_selectedScope == 'custom'
-                                    ? 'Custom Layer Selection: Bundled ${targetObjects.length} of ${scene.objects.length} layers into this export.'
-                                    : 'Single Vector Isolation: Exporting only "$_selectedScope" with its own auto-scaling viewBox.')),
+                              : (_selectedScope.startsWith('group:')
+                                    ? 'Group Export: Exporting group "${scene.getGroupName(_selectedScope.substring(6))}" (${targetObjects.length} objects) with its own isolated viewBox.'
+                                    : (_selectedScope == 'custom'
+                                          ? 'Custom Layer Selection: Bundled ${targetObjects.length} of ${scene.objects.length} layers into this export.'
+                                          : 'Single Vector Isolation: Exporting only "$_selectedScope" with its own auto-scaling viewBox.'))),
                     style: TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.w500,

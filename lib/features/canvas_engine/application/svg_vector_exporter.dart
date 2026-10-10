@@ -51,9 +51,30 @@ class SvgVectorExporter {
     buffer.write('viewBox="$vbX $vbY $vbW $vbH" ');
     buffer.write('width="$vbW" height="$vbH">$newline');
 
-    // 2. Serialize each canvas object
-    for (final obj in objects) {
-      _serializeObject(buffer, obj, indent, newline);
+    // 2. Serialize each canvas object (nesting persistent groups in <g> elements)
+    String? currentGroupId;
+
+    for (int i = 0; i < objects.length; i++) {
+      final obj = objects[i];
+      final String? objGroupId = scene.getGroupIdForObject(obj.id);
+
+      if (objGroupId != currentGroupId) {
+        if (currentGroupId != null) {
+          buffer.write('$indent</g>$newline');
+        }
+        if (objGroupId != null) {
+          final String groupName = scene.getGroupName(objGroupId);
+          buffer.write('$indent<g id="$objGroupId" data-name="$groupName">$newline');
+        }
+        currentGroupId = objGroupId;
+      }
+
+      final String childIndent = currentGroupId != null ? '$indent$indent' : indent;
+      _serializeObject(buffer, obj, childIndent, newline);
+    }
+
+    if (currentGroupId != null) {
+      buffer.write('$indent</g>$newline');
     }
 
     buffer.write('</svg>');
