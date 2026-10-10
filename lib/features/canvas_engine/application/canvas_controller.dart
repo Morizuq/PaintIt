@@ -7,6 +7,8 @@ import 'package:paintit/features/canvas_engine/domain/commands/canvas_command.da
 import 'package:paintit/features/canvas_engine/domain/commands/command_history.dart';
 import 'package:paintit/features/canvas_engine/domain/commands/delete_objects_command.dart';
 import 'package:paintit/features/canvas_engine/domain/commands/group_objects_command.dart';
+import 'package:paintit/features/canvas_engine/domain/commands/move_layer_hierarchy_command.dart';
+import 'package:paintit/features/canvas_engine/domain/commands/rename_group_command.dart';
 import 'package:paintit/features/canvas_engine/domain/commands/reorder_objects_command.dart';
 import 'package:paintit/features/canvas_engine/domain/commands/ungroup_objects_command.dart';
 import 'package:paintit/features/canvas_engine/domain/models/canvas_clipboard.dart';
@@ -73,8 +75,13 @@ class CanvasController extends Notifier<CanvasEngineState>
   }
 
   /// Groups currently selected objects into a persistent logical unit (Cmd/Ctrl + G).
-  void groupSelected() {
-    if (state.scene.selectedIds.length < 2) return;
+  bool groupSelected() {
+    if (state.scene.selectedIds.length < 2) {
+      state = state.copyWith(
+        statusNotice: 'Select 2 or more objects to create a group',
+      );
+      return false;
+    }
     final String groupId = 'group_${DateTime.now().microsecondsSinceEpoch}';
     executeCommand(
       GroupObjectsCommand(
@@ -82,19 +89,298 @@ class CanvasController extends Notifier<CanvasEngineState>
         memberIds: Set<String>.from(state.scene.selectedIds),
       ),
     );
+    state = state.copyWith(
+      statusNotice: 'Grouped ${state.scene.selectedIds.length} objects',
+    );
+    return true;
   }
 
   /// Dissolves persistent groups for currently selected objects (Cmd/Ctrl + Shift + G).
-  void ungroupSelected() {
-    if (state.scene.selectedIds.isEmpty) return;
+  bool ungroupSelected() {
+    if (state.scene.selectedIds.isEmpty) {
+      state = state.copyWith(
+        statusNotice: 'No objects selected to ungroup',
+      );
+      return false;
+    }
     final removed = <String, Set<String>>{};
     for (final entry in state.scene.groups.entries) {
       if (entry.value.any(state.scene.selectedIds.contains)) {
         removed[entry.key] = entry.value;
       }
     }
-    if (removed.isEmpty) return;
+    if (removed.isEmpty) {
+      state = state.copyWith(
+        statusNotice: 'Selected objects are not in any group',
+      );
+      return false;
+    }
     executeCommand(UngroupObjectsCommand(removedGroups: removed));
+    state = state.copyWith(
+      statusNotice: 'Ungrouped selection',
+    );
+    return true;
+  }
+
+  /// Renames an existing persistent logical group.
+  void renameGroup(String groupId, String newName) {
+    if (!state.scene.groups.containsKey(groupId)) return;
+    final currentName = state.scene.groupNames[groupId];
+    final trimmed = newName.trim();
+    if (currentName == trimmed) return;
+    executeCommand(
+      RenameGroupCommand(
+        groupId: groupId,
+        oldName: currentName,
+        newName: trimmed,
+      ),
+    );
+    state = state.copyWith(
+      statusNotice: 'Renamed group to "${trimmed.isEmpty ? 'Group' : trimmed}"',
+    );
+  }
+
+  /// Reparents an object into a target group, adjusting scene hierarchy and z-order.
+  void moveObjectToGroup(String objectId, String targetGroupId) {
+    if (!state.scene.groups.containsKey(targetGroupId)) return;
+    final targetMembers = state.scene.groups[targetGroupId] ?? const {};
+    if (targetMembers.contains(objectId)) return;
+
+    final targetObject = state.scene.objects.cast<CanvasObject?>().firstWhere(
+      (obj) => obj?.id == objectId,
+      orElse: () => null,
+    );
+    if (targetObject == null) return;
+
+    // 1. Update group memberships
+    final newGroups = Map<String, Set<String>>.from(
+      state.scene.groups.map((k, v) => MapEntry(k, Set<String>.from(v))),
+    );
+    for (final entry in newGroups.entries) {
+      if (entry.key != targetGroupId && entry.value.contains(objectId)) {
+        entry.value.remove(objectId);
+      }
+    }
+    newGroups.removeWhere((_, members) => members.isEmpty);
+    newGroups.putIfAbsent(targetGroupId, () => <String>{}).add(objectId);
+
+    // 2. Adjust z-order so the moved object is placed alongside the target group's members
+    final newObjects = List<CanvasObject>.from(state.scene.objects);
+    newObjects.removeWhere((o) => o.id == objectId);
+
+    // Find the highest index among target group members currently in newObjects
+    int insertIndex = -1;
+    for (int i = newObjects.length - 1; i >= 0; i--) {
+      if (targetMembers.contains(newObjects[i].id)) {
+        insertIndex = i + 1;
+        break;
+      }
+    }
+    if (insertIndex < 0 || insertIndex > newObjects.length) {
+      newObjects.add(targetObject);
+    } else {
+      newObjects.insert(insertIndex, targetObject);
+    }
+
+    executeCommand(
+      MoveLayerHierarchyCommand(
+        oldObjects: state.scene.objects,
+        newObjects: newObjects,
+        oldGroups: state.scene.groups,
+        newGroups: newGroups,
+      ),
+    );
+
+    state = state.copyWith(
+      statusNotice: 'Moved layer into ${state.scene.getGroupName(targetGroupId)}',
+    );
+  }
+
+  /// Removes an object from its enclosing group, promoting it to root level.
+  void removeObjectFromGroup(String objectId) {
+    final groupId = state.scene.getGroupIdForObject(objectId);
+    if (groupId == null) return;
+
+    final newGroups = Map<String, Set<String>>.from(
+      state.scene.groups.map((k, v) => MapEntry(k, Set<String>.from(v))),
+    );
+    newGroups[groupId]?.remove(objectId);
+    if (newGroups[groupId]?.isEmpty ?? false) {
+      newGroups.remove(groupId);
+    }
+
+    executeCommand(
+      MoveLayerHierarchyCommand(
+        oldObjects: state.scene.objects,
+        newObjects: state.scene.objects,
+        oldGroups: state.scene.groups,
+        newGroups: newGroups,
+      ),
+    );
+
+    state = state.copyWith(
+      statusNotice: 'Removed layer from group',
+    );
+  }
+
+  /// Reorders a layer relative to [targetId], either above or below in the z-order stack.
+  void reorderLayer({
+    required String draggedId,
+    required String targetId,
+    required bool placeAbove,
+  }) {
+    if (draggedId == targetId) return;
+
+    final draggedObj = state.scene.objects.cast<CanvasObject?>().firstWhere(
+      (obj) => obj?.id == draggedId,
+      orElse: () => null,
+    );
+    if (draggedObj == null) return;
+
+    final newObjects = List<CanvasObject>.from(state.scene.objects);
+    newObjects.removeWhere((o) => o.id == draggedId);
+
+    final targetIndex = newObjects.indexWhere((o) => o.id == targetId);
+    if (targetIndex < 0) return;
+
+    final insertIndex = placeAbove ? targetIndex + 1 : targetIndex;
+    newObjects.insert(insertIndex.clamp(0, newObjects.length), draggedObj);
+
+    // If target is in a group and dragged is not, or vice versa, manage group membership
+    final targetGroupId = state.scene.getGroupIdForObject(targetId);
+    final draggedGroupId = state.scene.getGroupIdForObject(draggedId);
+
+    Map<String, Set<String>> newGroups = state.scene.groups;
+    if (targetGroupId != draggedGroupId) {
+      newGroups = Map<String, Set<String>>.from(
+        state.scene.groups.map((k, v) => MapEntry(k, Set<String>.from(v))),
+      );
+      if (draggedGroupId != null) {
+        newGroups[draggedGroupId]?.remove(draggedId);
+        if (newGroups[draggedGroupId]?.isEmpty ?? false) {
+          newGroups.remove(draggedGroupId);
+        }
+      }
+      if (targetGroupId != null) {
+        newGroups.putIfAbsent(targetGroupId, () => <String>{}).add(draggedId);
+      }
+    }
+
+    executeCommand(
+      MoveLayerHierarchyCommand(
+        oldObjects: state.scene.objects,
+        newObjects: newObjects,
+        oldGroups: state.scene.groups,
+        newGroups: newGroups,
+      ),
+    );
+  }
+
+  void setStatusNotice(String? notice) {
+    state = state.copyWith(statusNotice: notice);
+  }
+
+  void clearStatusNotice() {
+    state = state.copyWith(clearStatusNotice: true);
+  }
+
+  void toggleVisibility(String objectId) {
+    final currentHidden = Set<String>.from(state.scene.hiddenIds);
+    if (currentHidden.contains(objectId)) {
+      currentHidden.remove(objectId);
+    } else {
+      currentHidden.add(objectId);
+    }
+    final newSelected = Set<String>.from(state.scene.selectedIds);
+    if (currentHidden.contains(objectId)) {
+      newSelected.remove(objectId);
+    }
+    state = state.copyWith(
+      scene: state.scene.copyWith(
+        hiddenIds: currentHidden,
+        selectedIds: newSelected,
+      ),
+    );
+  }
+
+  void toggleLock(String objectId) {
+    final currentLocked = Set<String>.from(state.scene.lockedIds);
+    if (currentLocked.contains(objectId)) {
+      currentLocked.remove(objectId);
+    } else {
+      currentLocked.add(objectId);
+    }
+    final newSelected = Set<String>.from(state.scene.selectedIds);
+    if (currentLocked.contains(objectId)) {
+      newSelected.remove(objectId);
+    }
+    state = state.copyWith(
+      scene: state.scene.copyWith(
+        lockedIds: currentLocked,
+        selectedIds: newSelected,
+      ),
+    );
+  }
+
+  void toggleGroupVisibility(String groupId) {
+    final members = state.scene.groups[groupId] ?? const {};
+    if (members.isEmpty) return;
+    final allHidden = members.every(state.scene.hiddenIds.contains);
+    final currentHidden = Set<String>.from(state.scene.hiddenIds);
+    if (allHidden) {
+      currentHidden.removeAll(members);
+    } else {
+      currentHidden.addAll(members);
+    }
+    final newSelected = Set<String>.from(state.scene.selectedIds);
+    newSelected.removeWhere(currentHidden.contains);
+    state = state.copyWith(
+      scene: state.scene.copyWith(
+        hiddenIds: currentHidden,
+        selectedIds: newSelected,
+      ),
+    );
+  }
+
+  void toggleGroupLock(String groupId) {
+    final members = state.scene.groups[groupId] ?? const {};
+    if (members.isEmpty) return;
+    final allLocked = members.every(state.scene.lockedIds.contains);
+    final currentLocked = Set<String>.from(state.scene.lockedIds);
+    if (allLocked) {
+      currentLocked.removeAll(members);
+    } else {
+      currentLocked.addAll(members);
+    }
+    final newSelected = Set<String>.from(state.scene.selectedIds);
+    newSelected.removeWhere(currentLocked.contains);
+    state = state.copyWith(
+      scene: state.scene.copyWith(
+        lockedIds: currentLocked,
+        selectedIds: newSelected,
+      ),
+    );
+  }
+
+  void selectGroup(String groupId) {
+    final members = state.scene.groups[groupId];
+    if (members != null && members.isNotEmpty) {
+      setSelectedIds(members);
+    }
+  }
+
+  void selectLayer(String objectId, {bool additive = false}) {
+    if (additive) {
+      final newSelected = Set<String>.from(state.scene.selectedIds);
+      if (newSelected.contains(objectId)) {
+        newSelected.remove(objectId);
+      } else {
+        newSelected.add(objectId);
+      }
+      setSelectedIds(newSelected);
+    } else {
+      setSelectedIds({objectId});
+    }
   }
 
   // --- Public controller actions ---

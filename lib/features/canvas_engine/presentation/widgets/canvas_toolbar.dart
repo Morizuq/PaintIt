@@ -3,7 +3,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:paintit/features/canvas_engine/application/canvas_controller.dart';
 import 'package:paintit/features/canvas_engine/application/tool_controller.dart';
-import 'package:paintit/features/canvas_engine/domain/models/canvas_viewport.dart';
 import 'package:paintit/features/canvas_engine/domain/tools/arc_tool.dart';
 import 'package:paintit/features/canvas_engine/domain/tools/circle_tool.dart';
 import 'package:paintit/features/canvas_engine/domain/tools/hand_tool.dart';
@@ -15,6 +14,7 @@ import 'package:paintit/features/canvas_engine/domain/tools/path_edit_tool.dart'
 import 'package:paintit/features/canvas_engine/presentation/widgets/codegen_drawer.dart';
 import 'package:paintit/features/canvas_engine/presentation/widgets/image_upload_modal.dart';
 import 'package:paintit/features/canvas_engine/presentation/widgets/import_shape_dialog.dart';
+import 'package:paintit/features/canvas_engine/presentation/widgets/keyboard_shortcuts_dialog.dart';
 import 'package:paintit/shared/design_system/widgets/paint_it_logo.dart';
 
 /// Floating workbench toolbar with tool selection, undo/redo, and canvas actions.
@@ -31,16 +31,6 @@ class CanvasToolbar extends ConsumerWidget {
     );
     final canRedo = ref.watch(
       canvasControllerProvider.select((s) => s.canRedo),
-    );
-    final hasSelection = ref.watch(
-      canvasControllerProvider.select((s) => s.scene.selectedIds.isNotEmpty),
-    );
-    final selectedCount = ref.watch(
-      canvasControllerProvider.select((s) => s.scene.selectedIds.length),
-    );
-    final hasGroupedSelection = ref.watch(
-      canvasControllerProvider.select((s) =>
-          s.scene.selectedIds.any((id) => s.scene.isGrouped(id))),
     );
 
     final canvasController = ref.read(canvasControllerProvider.notifier);
@@ -181,47 +171,6 @@ class CanvasToolbar extends ConsumerWidget {
         onPressed: canRedo ? canvasController.redo : null,
       ),
 
-      // Delete Selected
-      IconButton(
-        icon: const Icon(Icons.delete_outline_rounded, size: 20),
-        tooltip: 'Delete Selected',
-        onPressed: hasSelection ? canvasController.deleteSelected : null,
-      ),
-
-      // Group / Ungroup Selected
-      if (hasGroupedSelection) ...[
-        IconButton(
-          icon: const Icon(Icons.workspaces_outline, size: 20),
-          tooltip: 'Ungroup (Cmd+Shift+G)',
-          onPressed: canvasController.ungroupSelected,
-        ),
-      ] else if (selectedCount >= 2) ...[
-        IconButton(
-          icon: const Icon(Icons.workspaces_rounded, size: 20),
-          tooltip: 'Group Selection (Cmd+G)',
-          onPressed: canvasController.groupSelected,
-        ),
-      ],
-
-      // Zoom to Fit All
-      IconButton(
-        icon: const Icon(Icons.fit_screen_rounded, size: 20),
-        tooltip: 'Zoom to Fit All (F)',
-        onPressed: () {
-          final size = MediaQuery.sizeOf(context);
-          canvasController.zoomToFitAll(size);
-        },
-      ),
-
-      // Reset Viewport
-      IconButton(
-        icon: const Icon(Icons.center_focus_strong_outlined, size: 20),
-        tooltip: 'Reset Viewport (100%)',
-        onPressed: () => canvasController.updateViewport(
-          const CanvasViewport(position: Offset.zero, zoomScale: 1.0),
-        ),
-      ),
-
       divider(),
 
       // Import Complex Shape / SVG
@@ -243,6 +192,15 @@ class CanvasToolbar extends ConsumerWidget {
         icon: const Icon(Icons.ios_share_rounded, size: 20),
         tooltip: 'Export Studio (SVG, PNG, Flutter Code)',
         onPressed: () => CodegenModal.show(context),
+      ),
+
+      divider(),
+
+      // Keyboard Shortcuts Reference (Cmd/Ctrl + /)
+      IconButton(
+        icon: const Icon(Icons.keyboard_command_key_rounded, size: 20),
+        tooltip: 'Keyboard Shortcuts Reference (Cmd/Ctrl + /)',
+        onPressed: () => KeyboardShortcutsDialog.show(context),
       ),
     ];
 

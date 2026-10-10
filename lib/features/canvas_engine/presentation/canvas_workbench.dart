@@ -20,6 +20,8 @@ import 'package:paintit/features/canvas_engine/presentation/painters/scene_paint
 import 'package:paintit/features/canvas_engine/presentation/widgets/canvas_minimap.dart';
 import 'package:paintit/features/canvas_engine/presentation/widgets/canvas_toolbar.dart';
 import 'package:paintit/features/canvas_engine/presentation/widgets/inspector_panel.dart';
+import 'package:paintit/features/canvas_engine/presentation/widgets/keyboard_shortcuts_dialog.dart';
+import 'package:paintit/features/canvas_engine/presentation/widgets/layers_panel.dart';
 import 'package:paintit/features/canvas_engine/presentation/widgets/offscreen_beacon_overlay.dart';
 
 /// The central workspace assembling isolated multi-layered CustomPainters,
@@ -34,11 +36,32 @@ class CanvasWorkbench extends ConsumerStatefulWidget {
 class _CanvasWorkbenchState extends ConsumerState<CanvasWorkbench> {
   final FocusNode _focusNode = FocusNode();
   bool _isInspectorCollapsed = false;
+  bool _isLayersCollapsed = false;
+  Size _lastScreenSize = Size.zero;
+
+  @override
+  void initState() {
+    super.initState();
+    HardwareKeyboard.instance.addHandler(_handleGlobalKey);
+  }
 
   @override
   void dispose() {
+    HardwareKeyboard.instance.removeHandler(_handleGlobalKey);
     _focusNode.dispose();
     super.dispose();
+  }
+
+  bool _handleGlobalKey(KeyEvent event) {
+    if (event is! KeyDownEvent) return false;
+
+    final focusedWidget = FocusManager.instance.primaryFocus?.context?.widget;
+    if (focusedWidget is EditableText) {
+      return false;
+    }
+
+    final result = _handleWorkbenchKey(event, _lastScreenSize);
+    return result == KeyEventResult.handled;
   }
 
   KeyEventResult _handleWorkbenchKey(KeyEvent event, Size screenSize) {
@@ -49,9 +72,30 @@ class _CanvasWorkbenchState extends ConsumerState<CanvasWorkbench> {
       return KeyEventResult.ignored;
     }
 
-    final bool isMeta = HardwareKeyboard.instance.isMetaPressed;
-    final bool isControl = HardwareKeyboard.instance.isControlPressed;
-    final bool isShift = HardwareKeyboard.instance.isShiftPressed;
+    final bool isMeta =
+        HardwareKeyboard.instance.isMetaPressed ||
+        HardwareKeyboard.instance.isLogicalKeyPressed(
+          LogicalKeyboardKey.metaLeft,
+        ) ||
+        HardwareKeyboard.instance.isLogicalKeyPressed(
+          LogicalKeyboardKey.metaRight,
+        );
+    final bool isControl =
+        HardwareKeyboard.instance.isControlPressed ||
+        HardwareKeyboard.instance.isLogicalKeyPressed(
+          LogicalKeyboardKey.controlLeft,
+        ) ||
+        HardwareKeyboard.instance.isLogicalKeyPressed(
+          LogicalKeyboardKey.controlRight,
+        );
+    final bool isShift =
+        HardwareKeyboard.instance.isShiftPressed ||
+        HardwareKeyboard.instance.isLogicalKeyPressed(
+          LogicalKeyboardKey.shiftLeft,
+        ) ||
+        HardwareKeyboard.instance.isLogicalKeyPressed(
+          LogicalKeyboardKey.shiftRight,
+        );
 
     final canvasController = ref.read(canvasControllerProvider.notifier);
     final toolController = ref.read(toolControllerProvider.notifier);
@@ -189,6 +233,12 @@ class _CanvasWorkbenchState extends ConsumerState<CanvasWorkbench> {
         );
         return KeyEventResult.handled;
       }
+
+      // Keyboard Shortcuts Reference: Cmd/Ctrl + /
+      if (event.logicalKey == LogicalKeyboardKey.slash) {
+        KeyboardShortcutsDialog.show(context);
+        return KeyEventResult.handled;
+      }
     }
 
     // Escape or Enter exits PathEditTool back to standard SelectTool
@@ -222,6 +272,7 @@ class _CanvasWorkbenchState extends ConsumerState<CanvasWorkbench> {
           constraints.maxWidth,
           constraints.maxHeight,
         );
+        _lastScreenSize = screenSize;
 
         final bool isMobile = constraints.maxWidth < 768;
 
@@ -263,11 +314,13 @@ class _CanvasWorkbenchState extends ConsumerState<CanvasWorkbench> {
                     child: CustomPaint(
                       painter: ScenePainter(
                         scene: scene,
-                        hiddenObjectIds: engineState.draftObjects != null
-                            ? engineState.draftObjects!.map((o) => o.id).toSet()
-                            : (engineState.draftObject != null
-                                  ? {engineState.draftObject!.id}
-                                  : const {}),
+                        hiddenObjectIds: {
+                          ...scene.hiddenIds,
+                          if (engineState.draftObjects != null)
+                            ...engineState.draftObjects!.map((o) => o.id)
+                          else if (engineState.draftObject != null)
+                            engineState.draftObject!.id,
+                        },
                       ),
                     ),
                   ),
@@ -295,6 +348,35 @@ class _CanvasWorkbenchState extends ConsumerState<CanvasWorkbench> {
                 // Layer 5: Offscreen Object Beacon Radar (points to objects outside viewport)
                 const Positioned.fill(child: OffscreenBeaconOverlay()),
 
+                // Left Sidebar: Figma/Photoshop-style Layers & Groups Panel (Desktop/Tablet)
+                if (!isMobile)
+                  Positioned(
+                    top: 72,
+                    left: 16,
+                    child: LayersPanel(
+                      isCollapsed: _isLayersCollapsed,
+                      onToggleCollapse: () {
+                        setState(() {
+                          _isLayersCollapsed = !_isLayersCollapsed;
+                        });
+                      },
+                    ),
+                  ),
+
+                // Floating Right Inspector Panel (collapsible)
+                Positioned(
+                  top: 72,
+                  right: 16,
+                  child: InspectorPanel(
+                    isCollapsed: _isInspectorCollapsed,
+                    onToggleCollapse: () {
+                      setState(() {
+                        _isInspectorCollapsed = !_isInspectorCollapsed;
+                      });
+                    },
+                  ),
+                ),
+
                 // Responsive Tool Rail / Toolbar
                 if (isMobile)
                   // Mobile / Narrow: Vertical Left Tool Rail
@@ -316,11 +398,11 @@ class _CanvasWorkbenchState extends ConsumerState<CanvasWorkbench> {
                     ),
                   )
                 else
-                  // Desktop / Tablet: Horizontal Top Toolbar
+                  // Desktop / Tablet: Horizontal Top Toolbar centered across workbench
                   Positioned(
                     top: 16,
                     left: 16,
-                    right: _isInspectorCollapsed ? 60 : 296,
+                    right: 16,
                     child: Align(
                       alignment: Alignment.topCenter,
                       child: ScrollConfiguration(
@@ -335,20 +417,6 @@ class _CanvasWorkbenchState extends ConsumerState<CanvasWorkbench> {
                     ),
                   ),
 
-                // Floating Right Inspector Panel (collapsible)
-                Positioned(
-                  top: 16,
-                  right: 16,
-                  child: InspectorPanel(
-                    isCollapsed: _isInspectorCollapsed,
-                    onToggleCollapse: () {
-                      setState(() {
-                        _isInspectorCollapsed = !_isInspectorCollapsed;
-                      });
-                    },
-                  ),
-                ),
-
                 // Floating Bottom Right: Interactive Mini-Map Navigator
                 Positioned(
                   bottom: 20,
@@ -356,14 +424,40 @@ class _CanvasWorkbenchState extends ConsumerState<CanvasWorkbench> {
                   child: CanvasMinimap(screenSize: screenSize),
                 ),
 
-                // Bottom Left: Viewport & Geometry Status HUD
+                // Mobile Floating Layers Button
+                if (isMobile)
+                  Positioned(
+                    bottom: 76,
+                    left: 16,
+                    child: FloatingActionButton.small(
+                      heroTag: 'mobile_layers_toggle',
+                      tooltip: 'Layers',
+                      backgroundColor: const Color(0xFF1B1D24),
+                      foregroundColor: const Color(0xFFB9FF66),
+                      child: const Icon(Icons.layers_rounded, size: 18),
+                      onPressed: () {
+                        showModalBottomSheet(
+                          context: context,
+                          backgroundColor: Colors.transparent,
+                          isScrollControlled: true,
+                          builder: (context) => const Padding(
+                            padding: EdgeInsets.all(16),
+                            child: LayersPanel(),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+
+                // Bottom Left: Viewport, Selection & Status HUD
                 Positioned(
                   bottom: 20,
-                  left: 20,
+                  left: isMobile ? 20 : (_isLayersCollapsed ? 80 : 296),
                   child: _StatusHud(
                     zoomScale: viewport.zoomScale,
                     objectCount: scene.objects.length,
                     selectedCount: scene.selectedIds.length,
+                    statusNotice: engineState.statusNotice,
                     onFitAll: () {
                       ref
                           .read(canvasControllerProvider.notifier)
@@ -389,6 +483,7 @@ class _StatusHud extends StatelessWidget {
   final double zoomScale;
   final int objectCount;
   final int selectedCount;
+  final String? statusNotice;
   final VoidCallback onFitAll;
   final VoidCallback onFitSelection;
 
@@ -396,6 +491,7 @@ class _StatusHud extends StatelessWidget {
     required this.zoomScale,
     required this.objectCount,
     required this.selectedCount,
+    this.statusNotice,
     required this.onFitAll,
     required this.onFitSelection,
   });
@@ -487,6 +583,52 @@ class _StatusHud extends StatelessWidget {
               ),
             ),
           ],
+          if (statusNotice != null) ...[
+            const SizedBox(width: 8),
+            Container(
+              width: 1,
+              height: 14,
+              color: isDark ? const Color(0xFF282C35) : const Color(0xFFE2E4E8),
+            ),
+            const SizedBox(width: 8),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+              decoration: BoxDecoration(
+                color: const Color(0x33B9FF66),
+                borderRadius: BorderRadius.circular(6),
+              ),
+              child: Text(
+                statusNotice!,
+                style: const TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                  color: Color(0xFFB9FF66),
+                ),
+              ),
+            ),
+          ],
+          const SizedBox(width: 8),
+          Container(
+            width: 1,
+            height: 14,
+            color: isDark ? const Color(0xFF282C35) : const Color(0xFFE2E4E8),
+          ),
+          const SizedBox(width: 8),
+          Tooltip(
+            message: 'Keyboard Shortcuts Reference (Cmd/Ctrl + /)',
+            child: InkWell(
+              borderRadius: BorderRadius.circular(4),
+              onTap: () => KeyboardShortcutsDialog.show(context),
+              child: const Padding(
+                padding: EdgeInsets.all(2),
+                child: Icon(
+                  Icons.keyboard_command_key_rounded,
+                  size: 14,
+                  color: Colors.grey,
+                ),
+              ),
+            ),
+          ),
         ],
       ),
     );

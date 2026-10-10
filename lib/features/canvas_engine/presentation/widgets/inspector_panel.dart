@@ -19,6 +19,7 @@ import 'package:paintit/features/canvas_engine/domain/models/path_node_engine.da
 import 'package:paintit/features/canvas_engine/domain/models/primitives/path_object.dart';
 import 'package:paintit/features/canvas_engine/domain/tools/path_edit_tool.dart';
 import 'package:paintit/features/canvas_engine/domain/tools/select_tool.dart';
+import 'package:paintit/features/canvas_engine/presentation/widgets/keyboard_shortcuts_dialog.dart';
 import 'package:paintit/features/canvas_engine/presentation/widgets/rotation_dial_widget.dart';
 import 'package:paintit/shared/design_system/widgets/universal_color_picker.dart';
 
@@ -75,6 +76,20 @@ class InspectorPanel extends ConsumerWidget {
     }
 
     final CanvasObject? selected = scene.selectedObject;
+    final int selectedCount = scene.selectedIds.length;
+    final bool isMulti = selectedCount > 1;
+    final bool hasGrouped = scene.selectedIds.any((id) => scene.isGrouped(id));
+
+    String headerTitle = 'Canvas';
+    String? headerSubtitle;
+    if (isMulti) {
+      headerTitle = hasGrouped ? 'Group' : 'Selection';
+      headerSubtitle = '$selectedCount objects';
+    } else if (selected != null) {
+      headerTitle = _getObjectName(selected);
+      headerSubtitle = selected.id;
+    }
+
     final double maxHeight = (MediaQuery.sizeOf(context).height - 100).clamp(
       200.0,
       double.infinity,
@@ -111,18 +126,18 @@ class InspectorPanel extends ConsumerWidget {
                   child: Row(
                     children: [
                       Text(
-                        selected == null ? 'Canvas' : _getObjectName(selected),
+                        headerTitle,
                         style: const TextStyle(
                           fontSize: 14,
                           fontWeight: FontWeight.w700,
                           letterSpacing: -0.2,
                         ),
                       ),
-                      if (selected != null) ...[
+                      if (headerSubtitle != null) ...[
                         const SizedBox(width: 8),
                         Flexible(
                           child: Text(
-                            selected.id,
+                            headerSubtitle,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
                               fontSize: 11,
@@ -153,6 +168,50 @@ class InspectorPanel extends ConsumerWidget {
             const Divider(height: 1, color: Color(0x1F808080)),
             const SizedBox(height: 12),
 
+            // Quick Selection & Group Actions Bar (When items are selected)
+            if (selectedCount > 0) ...[
+              Row(
+                children: [
+                  if (hasGrouped) ...[
+                    Expanded(
+                      child: _QuickActionButton(
+                        icon: Icons.workspaces_outline,
+                        label: 'Ungroup',
+                        shortcut: '⌘⇧G',
+                        onTap: controller.ungroupSelected,
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                  ] else if (selectedCount >= 2) ...[
+                    Expanded(
+                      child: _QuickActionButton(
+                        icon: Icons.workspaces_rounded,
+                        label: 'Group',
+                        shortcut: '⌘G',
+                        onTap: controller.groupSelected,
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                  ],
+                  _QuickIconActionButton(
+                    icon: Icons.select_all_rounded,
+                    tooltip: 'Select All (Cmd/Ctrl + A)',
+                    onTap: controller.selectAll,
+                  ),
+                  const SizedBox(width: 6),
+                  _QuickIconActionButton(
+                    icon: Icons.delete_outline_rounded,
+                    tooltip: 'Delete (Backspace)',
+                    onTap: controller.deleteSelected,
+                    isDestructive: true,
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              const Divider(height: 1, color: Color(0x1F808080)),
+              const SizedBox(height: 12),
+            ],
+
             if (selected == null) ...[
               _PropertyRow(label: 'Objects', value: '${scene.objects.length}'),
               _PropertyRow(
@@ -167,6 +226,78 @@ class InspectorPanel extends ConsumerWidget {
                 label: 'Pan Y',
                 value: scene.viewport.position.dy.toStringAsFixed(1),
               ),
+              const SizedBox(height: 16),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton(
+                  onPressed: scene.objects.isNotEmpty
+                      ? controller.selectAll
+                      : null,
+                  style: OutlinedButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 8,
+                    ),
+                    side: BorderSide(
+                      color: isDark
+                          ? const Color(0xFF282C35)
+                          : const Color(0xFFE2E4E8),
+                    ),
+                  ),
+                  child: const Row(
+                    children: [
+                      Icon(Icons.select_all_rounded, size: 14),
+                      SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          'Select All',
+                          style: TextStyle(fontSize: 12),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      Text(
+                        '⌘A',
+                        style: TextStyle(fontSize: 10, color: Colors.grey),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 8),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton(
+                  onPressed: () => KeyboardShortcutsDialog.show(context),
+                  style: OutlinedButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 8,
+                    ),
+                    side: BorderSide(
+                      color: isDark
+                          ? const Color(0xFF282C35)
+                          : const Color(0xFFE2E4E8),
+                    ),
+                  ),
+                  child: const Row(
+                    children: [
+                      Icon(Icons.keyboard_command_key_rounded, size: 14),
+                      SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          'Shortcuts',
+                          style: TextStyle(fontSize: 12),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      Text(
+                        '⌘/',
+                        style: TextStyle(fontSize: 10, color: Colors.grey),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
             ] else ...[
               // Geometry Rows
               ..._buildGeometryRows(selected),
@@ -175,7 +306,13 @@ class InspectorPanel extends ConsumerWidget {
               const SizedBox(height: 12),
 
               // Transform & Inversion Section
-              ..._buildTransformSection(context, selected, controller, scene, ref),
+              ..._buildTransformSection(
+                context,
+                selected,
+                controller,
+                scene,
+                ref,
+              ),
               const SizedBox(height: 12),
               const Divider(height: 1, color: Color(0x1F808080)),
               const SizedBox(height: 12),
@@ -724,7 +861,11 @@ class InspectorPanel extends ConsumerWidget {
         SizedBox(
           width: double.infinity,
           child: OutlinedButton.icon(
-            icon: const Icon(Icons.gesture_rounded, size: 14, color: Colors.white),
+            icon: const Icon(
+              Icons.gesture_rounded,
+              size: 14,
+              color: Colors.white,
+            ),
             label: const Text(
               'Curve Line (Bend to Arc)',
               style: TextStyle(
@@ -758,7 +899,11 @@ class InspectorPanel extends ConsumerWidget {
         SizedBox(
           width: double.infinity,
           child: OutlinedButton.icon(
-            icon: const Icon(Icons.polyline_rounded, size: 14, color: Colors.white),
+            icon: const Icon(
+              Icons.polyline_rounded,
+              size: 14,
+              color: Colors.white,
+            ),
             label: const Text(
               'Convert Arc to Curve Path',
               style: TextStyle(
@@ -790,11 +935,12 @@ class InspectorPanel extends ConsumerWidget {
       if (selected is PathObject && !isMulti) ...[
         () {
           final activeTool = ref.watch(toolControllerProvider);
-          final bool isVectorMode = activeTool is PathEditTool &&
+          final bool isVectorMode =
+              activeTool is PathEditTool &&
               activeTool.targetObjectId == selected.id;
-          final anchorCount = PathNodeEngine.extractNodes(selected)
-              .where((n) => n.isAnchor)
-              .length;
+          final anchorCount = PathNodeEngine.extractNodes(
+            selected,
+          ).where((n) => n.isAnchor).length;
 
           return Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -832,24 +978,30 @@ class InspectorPanel extends ConsumerWidget {
                         ? Icons.check_circle_outline_rounded
                         : Icons.gesture_rounded,
                     size: 14,
-                    color: isVectorMode ? const Color(0xFFB9FF66) : Colors.white,
+                    color: isVectorMode
+                        ? const Color(0xFFB9FF66)
+                        : Colors.white,
                   ),
                   label: Text(
                     isVectorMode ? 'Done Editing Nodes' : 'Edit Curve Tangents',
                     style: TextStyle(
                       fontSize: 11,
-                      color:
-                          isVectorMode ? const Color(0xFFB9FF66) : Colors.white,
+                      color: isVectorMode
+                          ? const Color(0xFFB9FF66)
+                          : Colors.white,
                       fontWeight: FontWeight.w600,
                     ),
                   ),
                   style: OutlinedButton.styleFrom(
                     foregroundColor: Colors.white,
-                    padding:
-                        const EdgeInsets.symmetric(vertical: 8, horizontal: 10),
+                    padding: const EdgeInsets.symmetric(
+                      vertical: 8,
+                      horizontal: 10,
+                    ),
                     side: BorderSide(
-                      color:
-                          isVectorMode ? const Color(0xFFB9FF66) : Colors.white,
+                      color: isVectorMode
+                          ? const Color(0xFFB9FF66)
+                          : Colors.white,
                       width: 1.2,
                     ),
                     shape: RoundedRectangleBorder(
@@ -862,9 +1014,9 @@ class InspectorPanel extends ConsumerWidget {
                           .read(toolControllerProvider.notifier)
                           .setTool(SelectTool());
                     } else {
-                      ref.read(toolControllerProvider.notifier).setTool(
-                            PathEditTool(targetObjectId: selected.id),
-                          );
+                      ref
+                          .read(toolControllerProvider.notifier)
+                          .setTool(PathEditTool(targetObjectId: selected.id));
                     }
                   },
                 ),
@@ -881,14 +1033,18 @@ class InspectorPanel extends ConsumerWidget {
                           foregroundColor: Colors.white,
                           padding: const EdgeInsets.symmetric(vertical: 6),
                           side: const BorderSide(
-                              color: Color(0x33FFFFFF), width: 1.0),
+                            color: Color(0x33FFFFFF),
+                            width: 1.0,
+                          ),
                           shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(6),
                           ),
                         ),
                         onPressed: () {
-                          final morphed =
-                              PathNodeEngine.deformTopApex(selected, 25.0);
+                          final morphed = PathNodeEngine.deformTopApex(
+                            selected,
+                            25.0,
+                          );
                           controller.executeCommand(
                             UpdateObjectCommand(
                               oldObject: selected,
@@ -896,8 +1052,10 @@ class InspectorPanel extends ConsumerWidget {
                             ),
                           );
                         },
-                        child: const Text('Dent Top',
-                            style: TextStyle(fontSize: 10)),
+                        child: const Text(
+                          'Dent Top',
+                          style: TextStyle(fontSize: 10),
+                        ),
                       ),
                     ),
                   ),
@@ -911,14 +1069,18 @@ class InspectorPanel extends ConsumerWidget {
                           foregroundColor: Colors.white,
                           padding: const EdgeInsets.symmetric(vertical: 6),
                           side: const BorderSide(
-                              color: Color(0x33FFFFFF), width: 1.0),
+                            color: Color(0x33FFFFFF),
+                            width: 1.0,
+                          ),
                           shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(6),
                           ),
                         ),
                         onPressed: () {
-                          final morphed =
-                              PathNodeEngine.deformTopApex(selected, -25.0);
+                          final morphed = PathNodeEngine.deformTopApex(
+                            selected,
+                            -25.0,
+                          );
                           controller.executeCommand(
                             UpdateObjectCommand(
                               oldObject: selected,
@@ -926,8 +1088,10 @@ class InspectorPanel extends ConsumerWidget {
                             ),
                           );
                         },
-                        child: const Text('Lift Top',
-                            style: TextStyle(fontSize: 10)),
+                        child: const Text(
+                          'Lift Top',
+                          style: TextStyle(fontSize: 10),
+                        ),
                       ),
                     ),
                   ),
@@ -1102,8 +1266,9 @@ class _RotationDialSectionState extends State<_RotationDialSection> {
             onAngleChanged: (deg) {
               final snapshot = _snapshot ?? widget.selectedObjects;
               final double rad = deg * math.pi / 180.0;
-              final Offset centroid =
-                  TransformEngine.calculateCentroid(snapshot);
+              final Offset centroid = TransformEngine.calculateCentroid(
+                snapshot,
+              );
 
               final drafts = snapshot
                   .map((o) => TransformEngine.rotateBy(o, rad, centroid))
@@ -1117,8 +1282,9 @@ class _RotationDialSectionState extends State<_RotationDialSection> {
             onAngleChangeEnd: (deg) {
               final snapshot = _snapshot ?? widget.selectedObjects;
               final double rad = deg * math.pi / 180.0;
-              final Offset centroid =
-                  TransformEngine.calculateCentroid(snapshot);
+              final Offset centroid = TransformEngine.calculateCentroid(
+                snapshot,
+              );
 
               final transformed = snapshot
                   .map((o) => TransformEngine.rotateBy(o, rad, centroid))
@@ -1143,3 +1309,101 @@ class _RotationDialSectionState extends State<_RotationDialSection> {
   }
 }
 
+class _QuickActionButton extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final String shortcut;
+  final VoidCallback onTap;
+
+  const _QuickActionButton({
+    required this.icon,
+    required this.label,
+    required this.shortcut,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    const accentColor = Color(0xFFB9FF66);
+
+    return Tooltip(
+      message: '$label ($shortcut)',
+      child: InkWell(
+        borderRadius: BorderRadius.circular(8),
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+          decoration: BoxDecoration(
+            color: isDark ? const Color(0xFF1E222D) : const Color(0xFFF1F3F6),
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(
+              color: isDark ? const Color(0xFF333846) : const Color(0xFFDCE0E7),
+            ),
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(icon, size: 14, color: accentColor),
+              const SizedBox(width: 5),
+              Text(
+                label,
+                style: const TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const SizedBox(width: 4),
+              Text(
+                shortcut,
+                style: const TextStyle(fontSize: 9, color: Colors.grey),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _QuickIconActionButton extends StatelessWidget {
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback onTap;
+  final bool isDestructive;
+
+  const _QuickIconActionButton({
+    required this.icon,
+    required this.tooltip,
+    required this.onTap,
+    this.isDestructive = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+
+    return Tooltip(
+      message: tooltip,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(8),
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.all(7),
+          decoration: BoxDecoration(
+            color: isDark ? const Color(0xFF1E222D) : const Color(0xFFF1F3F6),
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(
+              color: isDark ? const Color(0xFF333846) : const Color(0xFFDCE0E7),
+            ),
+          ),
+          child: Icon(
+            icon,
+            size: 14,
+            color: isDestructive ? const Color(0xFFFF5555) : null,
+          ),
+        ),
+      ),
+    );
+  }
+}

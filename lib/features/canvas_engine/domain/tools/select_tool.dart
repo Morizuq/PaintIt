@@ -84,7 +84,11 @@ class SelectTool implements CanvasTool {
         // Check if user clicked an anchor node on a PathObject
         if (selected is PathObject) {
           final nodes = PathNodeEngine.extractNodes(selected);
-          final hitNode = PathNodeEngine.hitTestNode(nodes, worldPoint, handleHitRadius);
+          final hitNode = PathNodeEngine.hitTestNode(
+            nodes,
+            worldPoint,
+            handleHitRadius,
+          );
           if (hitNode != null) {
             _activeNode = hitNode;
             _initialNodeObject = selected;
@@ -95,8 +99,10 @@ class SelectTool implements CanvasTool {
 
         // Check top rotation handle stalk & knob
         final double stalkLength = 22.0 / zoom;
-        final Offset rotateKnob =
-            Offset(selected.bounds.center.dx, selected.bounds.top - stalkLength);
+        final Offset rotateKnob = Offset(
+          selected.bounds.center.dx,
+          selected.bounds.top - stalkLength,
+        );
         if ((worldPoint - rotateKnob).distance <= handleHitRadius) {
           _isRotating = true;
           _rotatePivot = selected.bounds.center;
@@ -108,8 +114,11 @@ class SelectTool implements CanvasTool {
           return;
         }
 
-        final ResizeHandle? handle =
-            ResizeHandle.hitTest(selected.bounds, worldPoint, handleHitRadius);
+        final ResizeHandle? handle = ResizeHandle.hitTest(
+          selected.bounds,
+          worldPoint,
+          handleHitRadius,
+        );
 
         if (handle != null) {
           _activeHandle = handle;
@@ -124,8 +133,11 @@ class SelectTool implements CanvasTool {
         final double zoom = scene.viewport.zoomScale.clamp(0.05, 20.0);
         final double handleHitRadius = 14.0 / zoom;
 
-        final ResizeHandle? handle =
-            ResizeHandle.hitTest(groupBounds, worldPoint, handleHitRadius);
+        final ResizeHandle? handle = ResizeHandle.hitTest(
+          groupBounds,
+          worldPoint,
+          handleHitRadius,
+        );
         if (handle != null) {
           _activeHandle = handle;
           _initialGroupBounds = groupBounds;
@@ -140,12 +152,12 @@ class SelectTool implements CanvasTool {
 
     // 2. Check for object hit
     final CanvasObject? hit = scene.findTopmostObjectAt(worldPoint);
-    final bool isShift = _isShiftPressed();
+    final bool isAdditive = _isAdditiveModifierPressed();
 
     if (hit != null) {
       final Set<String> groupMembers = scene.getGroupMembers(hit.id);
-      if (isShift) {
-        // Shift-click: toggle membership of the clicked object or its entire group
+      if (isAdditive) {
+        // Shift/Cmd/Ctrl-click: toggle membership of the clicked object or its entire group
         final updatedIds = Set<String>.from(scene.selectedIds);
         if (updatedIds.contains(hit.id)) {
           updatedIds.removeAll(groupMembers);
@@ -169,12 +181,14 @@ class SelectTool implements CanvasTool {
       };
     } else {
       // Clicked on empty canvas
-      if (!isShift) {
+      if (!isAdditive) {
         context.setSelectedIds({});
       }
       _initialPositions = null;
       _isMarquee = true;
-      _selectionBeforeMarquee = Set<String>.from(context.currentScene.selectedIds);
+      _selectionBeforeMarquee = Set<String>.from(
+        context.currentScene.selectedIds,
+      );
     }
   }
 
@@ -202,8 +216,11 @@ class SelectTool implements CanvasTool {
         }
       }
 
-      final rotated =
-          TransformEngine.rotateBy(_initialRotateObject!, deltaRad, _rotatePivot!);
+      final rotated = TransformEngine.rotateBy(
+        _initialRotateObject!,
+        deltaRad,
+        _rotatePivot!,
+      );
       _currentRotateDraft = rotated;
       _currentRotationAngle = deltaRad;
       context.setDraftObject(rotated);
@@ -260,7 +277,8 @@ class SelectTool implements CanvasTool {
 
       final Set<String> enclosedIds = {
         for (final obj in context.currentScene.objects)
-          if (marquee.overlaps(obj.bounds) || marquee.contains(obj.bounds.center))
+          if (marquee.overlaps(obj.bounds) ||
+              marquee.contains(obj.bounds.center))
             obj.id,
       };
 
@@ -288,7 +306,10 @@ class SelectTool implements CanvasTool {
     Offset effectiveDelta = delta;
 
     if (movingOriginalBounds != null) {
-      final double zoom = context.currentScene.viewport.zoomScale.clamp(0.05, 20.0);
+      final double zoom = context.currentScene.viewport.zoomScale.clamp(
+        0.05,
+        20.0,
+      );
       final double snapTolerance = 7.0 / zoom;
 
       // Extract target bounding boxes of all stationary (unselected) objects
@@ -379,8 +400,11 @@ class SelectTool implements CanvasTool {
       context.setMarqueeRect(null);
     }
     // 4. Handle commit for moving all selected objects together
-    else if (_hasMoved && _initialPositions != null && _dragStartWorld != null) {
-      final Offset delta = _lastEffectiveDelta ?? (worldPoint - _dragStartWorld!);
+    else if (_hasMoved &&
+        _initialPositions != null &&
+        _dragStartWorld != null) {
+      final Offset delta =
+          _lastEffectiveDelta ?? (worldPoint - _dragStartWorld!);
 
       if (delta != Offset.zero) {
         final Map<String, Offset> newPositions = {
@@ -436,9 +460,18 @@ class SelectTool implements CanvasTool {
     _lastEffectiveDelta = null;
   }
 
-  bool _isShiftPressed() {
+  bool _isAdditiveModifierPressed() {
     try {
-      return HardwareKeyboard.instance.isShiftPressed;
+      final kb = HardwareKeyboard.instance;
+      return kb.isShiftPressed ||
+          kb.isMetaPressed ||
+          kb.isControlPressed ||
+          kb.isLogicalKeyPressed(LogicalKeyboardKey.shiftLeft) ||
+          kb.isLogicalKeyPressed(LogicalKeyboardKey.shiftRight) ||
+          kb.isLogicalKeyPressed(LogicalKeyboardKey.metaLeft) ||
+          kb.isLogicalKeyPressed(LogicalKeyboardKey.metaRight) ||
+          kb.isLogicalKeyPressed(LogicalKeyboardKey.controlLeft) ||
+          kb.isLogicalKeyPressed(LogicalKeyboardKey.controlRight);
     } catch (_) {
       return false;
     }

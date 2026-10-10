@@ -36,12 +36,16 @@ class CanvasEngineState {
   /// Optional reference image rendered as a semi-transparent underlay for manual tracing.
   final ReferenceImage? referenceImage;
 
+  /// Optional lightweight transient status notice shown to the user (e.g. shortcut feedback).
+  final String? statusNotice;
+
   const CanvasEngineState({
     this.scene = const CanvasScene(objects: []),
     this.draftObjects,
     CanvasObject? draftObject,
     this.marqueeRect,
     this.referenceImage,
+    this.statusNotice,
     this.canUndo = false,
     this.canRedo = false,
     this.undoCount = 0,
@@ -61,6 +65,8 @@ class CanvasEngineState {
     bool clearMarquee = false,
     ReferenceImage? referenceImage,
     bool clearReferenceImage = false,
+    String? statusNotice,
+    bool clearStatusNotice = false,
     bool? canUndo,
     bool? canRedo,
     int? undoCount,
@@ -84,6 +90,7 @@ class CanvasEngineState {
       referenceImage: clearReferenceImage
           ? null
           : (referenceImage ?? this.referenceImage),
+      statusNotice: clearStatusNotice ? null : (statusNotice ?? this.statusNotice),
       canUndo: canUndo ?? this.canUndo,
       canRedo: canRedo ?? this.canRedo,
       undoCount: undoCount ?? this.undoCount,
@@ -99,6 +106,7 @@ class CanvasEngineState {
         listEquals(other.draftObjects, draftObjects) &&
         other.marqueeRect == marqueeRect &&
         other.referenceImage == referenceImage &&
+        other.statusNotice == statusNotice &&
         other.canUndo == canUndo &&
         other.canRedo == canRedo &&
         other.undoCount == undoCount &&
@@ -111,6 +119,7 @@ class CanvasEngineState {
         draftObjects,
         marqueeRect,
         referenceImage,
+        statusNotice,
         canUndo,
         canRedo,
         undoCount,

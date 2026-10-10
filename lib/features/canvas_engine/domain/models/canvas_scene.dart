@@ -8,12 +8,19 @@ class CanvasScene {
   final Set<String> selectedIds;
   final CanvasViewport viewport;
   final Map<String, Set<String>> groups;
+  final Map<String, String> groupNames;
+
+  final Set<String> hiddenIds;
+  final Set<String> lockedIds;
 
   const CanvasScene({
     required this.objects,
     this.selectedIds = const {},
     this.viewport = const CanvasViewport(),
     this.groups = const {},
+    this.groupNames = const {},
+    this.hiddenIds = const {},
+    this.lockedIds = const {},
   });
 
   CanvasScene copyWith({
@@ -21,13 +28,28 @@ class CanvasScene {
     Set<String>? selectedIds,
     CanvasViewport? viewport,
     Map<String, Set<String>>? groups,
+    Map<String, String>? groupNames,
+    Set<String>? hiddenIds,
+    Set<String>? lockedIds,
   }) {
     return CanvasScene(
       objects: objects ?? this.objects,
       selectedIds: selectedIds ?? this.selectedIds,
       viewport: viewport ?? this.viewport,
       groups: groups ?? this.groups,
+      groupNames: groupNames ?? this.groupNames,
+      hiddenIds: hiddenIds ?? this.hiddenIds,
+      lockedIds: lockedIds ?? this.lockedIds,
     );
+  }
+
+  /// Returns the human-readable display name of [groupId], falling back to 'Group $fallbackIndex' or 'Group'.
+  String getGroupName(String groupId, [int? fallbackIndex]) {
+    final customName = groupNames[groupId];
+    if (customName != null && customName.trim().isNotEmpty) {
+      return customName.trim();
+    }
+    return fallbackIndex != null ? 'Group $fallbackIndex' : 'Group';
   }
 
   /// Returns all object IDs belonging to the same group as [objectId], or `{objectId}` if ungrouped.
@@ -47,6 +69,19 @@ class CanvasScene {
     }
     return false;
   }
+
+  /// Returns the group ID containing [objectId], or null if ungrouped.
+  String? getGroupIdForObject(String objectId) {
+    for (final entry in groups.entries) {
+      if (entry.value.contains(objectId)) {
+        return entry.key;
+      }
+    }
+    return null;
+  }
+
+  bool isHidden(String objectId) => hiddenIds.contains(objectId);
+  bool isLocked(String objectId) => lockedIds.contains(objectId);
 
   CanvasObject? get selectedObject {
     if (selectedIds.isEmpty) return null;
@@ -71,7 +106,9 @@ class CanvasScene {
   /// The union bounding box of all currently selected objects in the scene.
   /// Returns null if no objects are selected.
   Rect? get selectedBounds {
-    final selected = objects.where((obj) => selectedIds.contains(obj.id)).toList();
+    final selected = objects
+        .where((obj) => selectedIds.contains(obj.id) && !hiddenIds.contains(obj.id))
+        .toList();
     if (selected.isEmpty) return null;
     Rect combined = selected.first.bounds;
     for (int i = 1; i < selected.length; i++) {
@@ -85,15 +122,19 @@ class CanvasScene {
     final double dynamicTolerance = 8.0 / viewport.zoomScale.clamp(0.05, 20.0);
 
     for (int i = objects.length - 1; i >= 0; i--) {
-      if (objects[i].hitTest(point, tolerance: dynamicTolerance)) {
-        return objects[i];
+      final obj = objects[i];
+      if (hiddenIds.contains(obj.id) || lockedIds.contains(obj.id)) continue;
+      if (obj.hitTest(point, tolerance: dynamicTolerance)) {
+        return obj;
       }
     }
 
     // Interior fallback: allow selecting hollow stroked shapes by clicking inside their bounding box
     for (int i = objects.length - 1; i >= 0; i--) {
-      if (objects[i].bounds.inflate(dynamicTolerance).contains(point)) {
-        return objects[i];
+      final obj = objects[i];
+      if (hiddenIds.contains(obj.id) || lockedIds.contains(obj.id)) continue;
+      if (obj.bounds.inflate(dynamicTolerance).contains(point)) {
+        return obj;
       }
     }
 

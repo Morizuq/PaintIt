@@ -73,6 +73,8 @@ class _GestureSurfaceState extends ConsumerState<GestureSurface> {
       child: Listener(
         behavior: HitTestBehavior.opaque,
         onPointerDown: (event) {
+          FocusScope.of(context).unfocus();
+
           final bool isPanTrigger = event.buttons == kMiddleMouseButton ||
               event.buttons == kSecondaryMouseButton ||
               _isSpacePressed ||
