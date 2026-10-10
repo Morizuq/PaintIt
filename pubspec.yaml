@@ -39,6 +39,7 @@ dependencies:
   file_picker: ^13.1.0
   desktop_drop: ^0.8.4
   image_picker: ^1.2.4
+  collection: ^1.19.1
 
 dev_dependencies:
   flutter_test:

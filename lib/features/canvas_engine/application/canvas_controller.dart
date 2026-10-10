@@ -1,21 +1,24 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:paintit/features/canvas_engine/domain/commands/add_objects_command.dart';
 import 'package:paintit/features/canvas_engine/domain/commands/canvas_command.dart';
 import 'package:paintit/features/canvas_engine/domain/commands/command_history.dart';
 import 'package:paintit/features/canvas_engine/domain/commands/delete_objects_command.dart';
+import 'package:paintit/features/canvas_engine/domain/commands/reorder_objects_command.dart';
+import 'package:paintit/features/canvas_engine/domain/models/canvas_clipboard.dart';
 import 'package:paintit/features/canvas_engine/domain/models/canvas_object.dart';
 import 'package:paintit/features/canvas_engine/domain/models/canvas_scene.dart';
 import 'package:paintit/features/canvas_engine/domain/models/canvas_viewport.dart';
+import 'package:paintit/features/canvas_engine/domain/models/layer_ordering_engine.dart';
 import 'package:paintit/features/canvas_engine/domain/models/reference_image.dart';
 import 'package:paintit/features/canvas_engine/domain/tools/canvas_tool_context.dart';
 import 'canvas_engine_state.dart';
 
 /// Riverpod provider for the central canvas engine state and controller.
 final canvasControllerProvider =
-    NotifierProvider<CanvasController, CanvasEngineState>(
-  CanvasController.new,
-);
+    NotifierProvider<CanvasController, CanvasEngineState>(CanvasController.new);
 
 /// Central orchestrator for the canvas engine. Implements [CanvasToolContext]
 /// so interactive domain tools can inspect and mutate the scene.
@@ -46,18 +49,12 @@ class CanvasController extends Notifier<CanvasEngineState>
 
   @override
   void setDraftObjects(List<CanvasObject>? drafts) {
-    state = state.copyWith(
-      draftObjects: drafts,
-      clearDrafts: drafts == null,
-    );
+    state = state.copyWith(draftObjects: drafts, clearDrafts: drafts == null);
   }
 
   @override
   void setMarqueeRect(Rect? rect) {
-    state = state.copyWith(
-      marqueeRect: rect,
-      clearMarquee: rect == null,
-    );
+    state = state.copyWith(marqueeRect: rect, clearMarquee: rect == null);
   }
 
   @override
@@ -85,9 +82,7 @@ class CanvasController extends Notifier<CanvasEngineState>
 
   /// Updates the canvas viewport (pan offset, zoom scale).
   void updateViewport(CanvasViewport viewport) {
-    state = state.copyWith(
-      scene: state.scene.copyWith(viewport: viewport),
-    );
+    state = state.copyWith(scene: state.scene.copyWith(viewport: viewport));
   }
 
   /// Translates the viewport position by screen [delta].
@@ -104,14 +99,21 @@ class CanvasController extends Notifier<CanvasEngineState>
 
     final Offset cursorWorld = viewport.screenToWorld(screenPoint);
     final Offset newPosition = screenPoint - (cursorWorld * newZoom);
-    updateViewport(viewport.copyWith(position: newPosition, zoomScale: newZoom));
+    updateViewport(
+      viewport.copyWith(position: newPosition, zoomScale: newZoom),
+    );
   }
 
   /// Adjusts viewport pan and zoom to frame all scene objects comfortably within [screenSize].
-  void zoomToFitAll(Size screenSize, {EdgeInsets padding = const EdgeInsets.all(80.0)}) {
+  void zoomToFitAll(
+    Size screenSize, {
+    EdgeInsets padding = const EdgeInsets.all(80.0),
+  }) {
     final Rect? bounds = state.scene.contentBounds;
     if (bounds == null) {
-      updateViewport(const CanvasViewport(position: Offset.zero, zoomScale: 1.0));
+      updateViewport(
+        const CanvasViewport(position: Offset.zero, zoomScale: 1.0),
+      );
       return;
     }
     final CanvasViewport newViewport = CanvasViewport.fitToRect(
@@ -124,10 +126,16 @@ class CanvasController extends Notifier<CanvasEngineState>
 
   /// Adjusts viewport pan and zoom to frame selected objects within [screenSize].
   /// Falls back to framing all objects if selection is empty.
-  void zoomToSelection(Size screenSize, {EdgeInsets padding = const EdgeInsets.all(80.0)}) {
-    final Rect? bounds = state.scene.selectedBounds ?? state.scene.contentBounds;
+  void zoomToSelection(
+    Size screenSize, {
+    EdgeInsets padding = const EdgeInsets.all(80.0),
+  }) {
+    final Rect? bounds =
+        state.scene.selectedBounds ?? state.scene.contentBounds;
     if (bounds == null) {
-      updateViewport(const CanvasViewport(position: Offset.zero, zoomScale: 1.0));
+      updateViewport(
+        const CanvasViewport(position: Offset.zero, zoomScale: 1.0),
+      );
       return;
     }
     final CanvasViewport newViewport = CanvasViewport.fitToRect(
@@ -159,6 +167,100 @@ class CanvasController extends Notifier<CanvasEngineState>
     if (toDelete.isNotEmpty) {
       executeCommand(DeleteObjectsCommand(deletedObjects: toDelete));
       setSelectedIds({});
+    }
+  }
+
+  /// Copies the currently selected objects to the canvas clipboard.
+  void copySelection() {
+    final selected = state.scene.objects
+        .where((obj) => state.scene.selectedIds.contains(obj.id))
+        .toList();
+    if (selected.isNotEmpty) {
+      CanvasClipboard.copy(selected);
+    }
+  }
+
+  /// Pastes the clipboard contents into the scene with a cascading offset.
+  void paste() {
+    if (!CanvasClipboard.hasData) return;
+    final duplicates = CanvasClipboard.paste();
+    if (duplicates.isNotEmpty) {
+      executeCommand(AddObjectsCommand(addedObjects: duplicates));
+      setSelectedIds({for (final obj in duplicates) obj.id});
+    }
+  }
+
+  /// Duplicates the current selection immediately with an offset (Cmd/Ctrl + D).
+  void duplicateSelection() {
+    final selected = state.scene.objects
+        .where((obj) => state.scene.selectedIds.contains(obj.id))
+        .toList();
+    if (selected.isEmpty) return;
+
+    final duplicates = CanvasClipboard.duplicate(selected);
+    if (duplicates.isNotEmpty) {
+      executeCommand(AddObjectsCommand(addedObjects: duplicates));
+      setSelectedIds({for (final obj in duplicates) obj.id});
+    }
+  }
+
+  /// Moves selected objects to the top of the layer stack (foreground).
+  void bringToFront() {
+    if (state.scene.selectedIds.isEmpty) return;
+    final oldObjects = state.scene.objects;
+    final newObjects = LayerOrderingEngine.bringToFront(
+      oldObjects,
+      state.scene.selectedIds,
+    );
+    if (!listEquals(oldObjects, newObjects)) {
+      executeCommand(
+        ReorderObjectsCommand(oldObjects: oldObjects, newObjects: newObjects),
+      );
+    }
+  }
+
+  /// Moves selected objects to the bottom of the layer stack (background).
+  void sendToBack() {
+    if (state.scene.selectedIds.isEmpty) return;
+    final oldObjects = state.scene.objects;
+    final newObjects = LayerOrderingEngine.sendToBack(
+      oldObjects,
+      state.scene.selectedIds,
+    );
+    if (!listEquals(oldObjects, newObjects)) {
+      executeCommand(
+        ReorderObjectsCommand(oldObjects: oldObjects, newObjects: newObjects),
+      );
+    }
+  }
+
+  /// Moves selected objects up by one layer position.
+  void bringForward() {
+    if (state.scene.selectedIds.isEmpty) return;
+    final oldObjects = state.scene.objects;
+    final newObjects = LayerOrderingEngine.bringForward(
+      oldObjects,
+      state.scene.selectedIds,
+    );
+    if (!listEquals(oldObjects, newObjects)) {
+      executeCommand(
+        ReorderObjectsCommand(oldObjects: oldObjects, newObjects: newObjects),
+      );
+    }
+  }
+
+  /// Moves selected objects down by one layer position.
+  void sendBackward() {
+    if (state.scene.selectedIds.isEmpty) return;
+    final oldObjects = state.scene.objects;
+    final newObjects = LayerOrderingEngine.sendBackward(
+      oldObjects,
+      state.scene.selectedIds,
+    );
+    if (!listEquals(oldObjects, newObjects)) {
+      executeCommand(
+        ReorderObjectsCommand(oldObjects: oldObjects, newObjects: newObjects),
+      );
     }
   }
 

@@ -1,17 +1,26 @@
+import 'dart:math' as math;
+import 'package:collection/collection.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import 'package:paintit/features/canvas_engine/domain/models/canvas_object.dart';
 import 'package:paintit/features/canvas_engine/domain/models/canvas_scene.dart';
+import 'package:paintit/features/canvas_engine/domain/models/path_node.dart';
+import 'package:paintit/features/canvas_engine/domain/models/path_node_engine.dart';
+import 'package:paintit/features/canvas_engine/domain/models/primitives/path_object.dart';
+import 'package:paintit/features/canvas_engine/domain/tools/canvas_tool.dart';
+import 'package:paintit/features/canvas_engine/domain/tools/path_edit_tool.dart';
+import 'package:paintit/features/canvas_engine/domain/tools/select_tool.dart';
 
-/// Renders transient interaction overlays (draft previews, selection boxes, corner handles, marquee box)
-/// without repainting the persistent scene geometry or the grid.
+/// Renders transient interaction overlays (draft previews, selection boxes, corner handles,
+/// top rotation handle, marquee box, and vector path node handles) without repainting the persistent scene.
 class OverlayPainter extends CustomPainter {
   final CanvasScene scene;
   final CanvasObject? draftObject;
   final List<CanvasObject>? draftObjects;
   final Rect? marqueeRect;
   final Color selectionColor;
+  final CanvasTool? activeTool;
 
   const OverlayPainter({
     required this.scene,
@@ -19,6 +28,7 @@ class OverlayPainter extends CustomPainter {
     this.draftObjects,
     this.marqueeRect,
     this.selectionColor = const Color(0xFFB9FF66),
+    this.activeTool,
   });
 
   @override
@@ -49,7 +59,25 @@ class OverlayPainter extends CustomPainter {
       canvas.drawRect(marqueeRect!, marqueeStroke);
     }
 
-    // 3. Render selection bounding boxes and handles
+    // Index active drafts by ID for quick O(1) coordinate resolution
+    final Map<String, CanvasObject> draftMap = {
+      for (final d in activeDrafts) d.id: d,
+    };
+
+    // 3. Vector Edit Mode (dedicated node editing tool active)
+    if (activeTool is PathEditTool) {
+      final pathTool = activeTool as PathEditTool;
+      final CanvasObject? targetObj = draftMap[pathTool.targetObjectId] ??
+          scene.objects.firstWhereOrNull((o) => o.id == pathTool.targetObjectId);
+
+      if (targetObj is PathObject) {
+        _paintVectorEditMode(canvas, targetObj, pathTool.activeNode);
+      }
+      canvas.restore();
+      return;
+    }
+
+    // 4. Standard selection bounding boxes, handles, and path node anchors
     if (scene.selectedIds.isNotEmpty) {
       final double handleRadius = 4.0 / scene.viewport.zoomScale;
       final double strokeWidth = 1.5 / scene.viewport.zoomScale;
@@ -67,11 +95,6 @@ class OverlayPainter extends CustomPainter {
         ..color = selectionColor
         ..style = PaintingStyle.stroke
         ..strokeWidth = strokeWidth;
-
-      // Index active drafts by ID for quick O(1) coordinate resolution
-      final Map<String, CanvasObject> draftMap = {
-        for (final d in activeDrafts) d.id: d,
-      };
 
       for (final obj in scene.objects) {
         if (scene.selectedIds.contains(obj.id)) {
@@ -93,11 +116,202 @@ class OverlayPainter extends CustomPainter {
             canvas.drawCircle(corner, handleRadius, handleFill);
             canvas.drawCircle(corner, handleRadius, handleStroke);
           }
+
+          // Draw top rotation handle stalk & knob
+          final double stalkLength = 22.0 / scene.viewport.zoomScale;
+          final Offset stalkStart = Offset(bounds.center.dx, bounds.top);
+          final Offset rotateKnob =
+              Offset(bounds.center.dx, bounds.top - stalkLength);
+
+          canvas.drawLine(stalkStart, rotateKnob, boxPaint);
+          canvas.drawCircle(rotateKnob, handleRadius, handleFill);
+          canvas.drawCircle(rotateKnob, handleRadius, handleStroke);
+
+          // If the selected object is a PathObject, render its anchor nodes along the curve
+          // so the user immediately sees the vector vertices that can be deformed
+          if (targetObj is PathObject && scene.selectedIds.length == 1) {
+            _paintPathAnchorNodes(canvas, targetObj);
+          }
+        }
+      }
+
+      // If actively rotating on canvas in SelectTool, render radial sector and degree badge
+      if (activeTool is SelectTool) {
+        final selectTool = activeTool as SelectTool;
+        if (selectTool.isRotating && selectTool.rotatePivot != null) {
+          _paintRotationOverlay(
+            canvas,
+            selectTool.rotatePivot!,
+            selectTool.currentRotationAngle,
+          );
         }
       }
     }
 
     canvas.restore();
+  }
+
+  void _paintRotationOverlay(Canvas canvas, Offset pivot, double angleRad) {
+    final double zoom = scene.viewport.zoomScale.clamp(0.05, 20.0);
+    final double radius = 48.0 / zoom;
+
+    // Translucent radial segment
+    if (angleRad.abs() > 0.01) {
+      final Paint wedgePaint = Paint()
+        ..color = selectionColor.withValues(alpha: 0.22)
+        ..style = PaintingStyle.fill;
+
+      final Path wedgePath = Path()
+        ..moveTo(pivot.dx, pivot.dy)
+        ..arcTo(
+          Rect.fromCircle(center: pivot, radius: radius),
+          -math.pi / 2.0,
+          angleRad,
+          false,
+        )
+        ..close();
+      canvas.drawPath(wedgePath, wedgePaint);
+
+      final Paint arcBorder = Paint()
+        ..color = selectionColor
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.5 / zoom;
+
+      canvas.drawArc(
+        Rect.fromCircle(center: pivot, radius: radius),
+        -math.pi / 2.0,
+        angleRad,
+        false,
+        arcBorder,
+      );
+    }
+
+    // Floating angle badge
+    final double deg = (angleRad * 180.0 / math.pi);
+    final TextPainter tp = TextPainter(
+      text: TextSpan(
+        text: '${deg.round()}°',
+        style: TextStyle(
+          color: selectionColor,
+          fontSize: 12.0 / zoom,
+          fontWeight: FontWeight.w700,
+          fontFamily: 'monospace',
+          backgroundColor: const Color(0xCC111318),
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout();
+
+    tp.paint(
+      canvas,
+      Offset(
+        pivot.dx - tp.width / 2.0,
+        pivot.dy - radius - tp.height - (6.0 / zoom),
+      ),
+    );
+  }
+
+  void _paintPathAnchorNodes(Canvas canvas, PathObject pathObj) {
+    final double zoom = scene.viewport.zoomScale.clamp(0.05, 20.0);
+    final double nodeRadius = 4.5 / zoom;
+    final double strokeWidth = 1.8 / zoom;
+
+    final Paint nodeFill = Paint()
+      ..color = Colors.white
+      ..style = PaintingStyle.fill;
+
+    final Paint nodeStroke = Paint()
+      ..color = selectionColor
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = strokeWidth;
+
+    final nodes = PathNodeEngine.extractNodes(pathObj);
+    for (final node in nodes) {
+      if (node.isAnchor) {
+        canvas.drawCircle(node.position, nodeRadius, nodeFill);
+        canvas.drawCircle(node.position, nodeRadius, nodeStroke);
+      }
+    }
+  }
+
+  void _paintVectorEditMode(
+    Canvas canvas,
+    PathObject pathObj,
+    PathNode? activeNode,
+  ) {
+    final double zoom = scene.viewport.zoomScale.clamp(0.05, 20.0);
+    final double anchorRadius = 5.0 / zoom;
+    final double controlRadius = 3.5 / zoom;
+    final double strokeWidth = 1.5 / zoom;
+
+    // Subtle outline of the path itself
+    final Paint pathOutlinePaint = Paint()
+      ..color = selectionColor.withValues(alpha: 0.6)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = strokeWidth;
+    canvas.drawPath(pathObj.path, pathOutlinePaint);
+
+    final Paint whiskerPaint = Paint()
+      ..color = Colors.white.withValues(alpha: 0.45)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.0 / zoom;
+
+    final Paint controlFill = Paint()
+      ..color = const Color(0xFF8FD8FF) // Cyan for control points
+      ..style = PaintingStyle.fill;
+
+    final Paint controlStroke = Paint()
+      ..color = Colors.black
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.0 / zoom;
+
+    final Paint anchorFill = Paint()
+      ..color = Colors.white
+      ..style = PaintingStyle.fill;
+
+    final Paint anchorStroke = Paint()
+      ..color = selectionColor
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = strokeWidth;
+
+    final Paint activePaint = Paint()
+      ..color = selectionColor
+      ..style = PaintingStyle.fill;
+
+    final nodes = PathNodeEngine.extractNodes(pathObj);
+
+    // 1. Draw whisker connector lines for control handles
+    for (final node in nodes) {
+      if (!node.isAnchor && node.parentAnchor != null) {
+        canvas.drawLine(node.parentAnchor!, node.position, whiskerPaint);
+      }
+    }
+
+    // 2. Draw control handles (tangents)
+    for (final node in nodes) {
+      if (!node.isAnchor) {
+        final bool isActive = activeNode == node;
+        canvas.drawCircle(
+          node.position,
+          controlRadius,
+          isActive ? activePaint : controlFill,
+        );
+        canvas.drawCircle(node.position, controlRadius, controlStroke);
+      }
+    }
+
+    // 3. Draw anchor vertices
+    for (final node in nodes) {
+      if (node.isAnchor) {
+        final bool isActive = activeNode == node;
+        canvas.drawCircle(
+          node.position,
+          anchorRadius,
+          isActive ? activePaint : anchorFill,
+        );
+        canvas.drawCircle(node.position, anchorRadius, anchorStroke);
+      }
+    }
   }
 
   @override
@@ -106,6 +320,7 @@ class OverlayPainter extends CustomPainter {
         oldDelegate.draftObject != draftObject ||
         !listEquals(oldDelegate.draftObjects, draftObjects) ||
         oldDelegate.marqueeRect != marqueeRect ||
-        oldDelegate.selectionColor != selectionColor;
+        oldDelegate.selectionColor != selectionColor ||
+        oldDelegate.activeTool != activeTool;
   }
 }

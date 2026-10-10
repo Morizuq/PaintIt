@@ -3,13 +3,23 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:paintit/features/canvas_engine/application/canvas_controller.dart';
+import 'package:paintit/features/canvas_engine/domain/commands/transform_objects_command.dart';
 import 'package:paintit/features/canvas_engine/domain/commands/update_object_command.dart';
 import 'package:paintit/features/canvas_engine/domain/models/canvas_object.dart';
+import 'package:paintit/features/canvas_engine/domain/models/canvas_scene.dart';
+import 'package:paintit/features/canvas_engine/domain/models/curve_morph_engine.dart';
 import 'package:paintit/features/canvas_engine/domain/models/paint_config.dart';
 import 'package:paintit/features/canvas_engine/domain/models/primitives/arc_object.dart';
 import 'package:paintit/features/canvas_engine/domain/models/primitives/circle_object.dart';
 import 'package:paintit/features/canvas_engine/domain/models/primitives/line_object.dart';
 import 'package:paintit/features/canvas_engine/domain/models/primitives/rectangle_object.dart';
+import 'package:paintit/features/canvas_engine/domain/models/transform_engine.dart';
+import 'package:paintit/features/canvas_engine/application/tool_controller.dart';
+import 'package:paintit/features/canvas_engine/domain/models/path_node_engine.dart';
+import 'package:paintit/features/canvas_engine/domain/models/primitives/path_object.dart';
+import 'package:paintit/features/canvas_engine/domain/tools/path_edit_tool.dart';
+import 'package:paintit/features/canvas_engine/domain/tools/select_tool.dart';
+import 'package:paintit/features/canvas_engine/presentation/widgets/rotation_dial_widget.dart';
 import 'package:paintit/shared/design_system/widgets/universal_color_picker.dart';
 
 /// Floating inspector panel displaying and editing properties of the selected object.
@@ -160,6 +170,12 @@ class InspectorPanel extends ConsumerWidget {
             ] else ...[
               // Geometry Rows
               ..._buildGeometryRows(selected),
+              const SizedBox(height: 12),
+              const Divider(height: 1, color: Color(0x1F808080)),
+              const SizedBox(height: 12),
+
+              // Transform & Inversion Section
+              ..._buildTransformSection(context, selected, controller, scene, ref),
               const SizedBox(height: 12),
               const Divider(height: 1, color: Color(0x1F808080)),
               const SizedBox(height: 12),
@@ -561,6 +577,368 @@ class InspectorPanel extends ConsumerWidget {
       UpdateObjectCommand(oldObject: oldObject, newObject: newObject),
     );
   }
+
+  List<Widget> _buildTransformSection(
+    BuildContext context,
+    CanvasObject selected,
+    CanvasController controller,
+    CanvasScene scene,
+    WidgetRef ref,
+  ) {
+    final selectedObjects = scene.objects
+        .where((obj) => scene.selectedIds.contains(obj.id))
+        .toList();
+    final bool isMulti = selectedObjects.length > 1;
+
+    void applyTransform(CanvasObject Function(CanvasObject, Offset) fn) {
+      if (isMulti) {
+        final transformed = TransformEngine.transformGroup(
+          objects: selectedObjects,
+          transformFn: fn,
+        );
+        controller.executeCommand(
+          TransformObjectsCommand(
+            oldList: selectedObjects,
+            newList: transformed,
+          ),
+        );
+      } else {
+        final transformed = fn(selected, selected.bounds.center);
+        controller.executeCommand(
+          TransformObjectsCommand.single(
+            oldObject: selected,
+            newObject: transformed,
+          ),
+        );
+      }
+    }
+
+    return [
+      Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Text(
+            isMulti
+                ? 'Transform (${selectedObjects.length} selected)'
+                : 'Transform & Invert',
+            style: const TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+              color: Colors.grey,
+            ),
+          ),
+        ],
+      ),
+      const SizedBox(height: 8),
+      Row(
+        children: [
+          _ActionButton(
+            icon: Icons.rotate_right_rounded,
+            tooltip: 'Rotate 90° CW',
+            onTap: () => applyTransform(
+              (obj, pivot) =>
+                  TransformEngine.rotateBy(obj, math.pi / 2.0, pivot),
+            ),
+          ),
+          const SizedBox(width: 6),
+          _ActionButton(
+            icon: Icons.sync_rounded,
+            tooltip: 'Rotate 180°',
+            onTap: () => applyTransform(
+              (obj, pivot) => TransformEngine.rotate180(obj, pivot),
+            ),
+          ),
+          const SizedBox(width: 6),
+          _ActionButton(
+            icon: Icons.swap_horiz_rounded,
+            tooltip: 'Flip Horizontal (Mirror X)',
+            onTap: () => applyTransform(
+              (obj, pivot) => TransformEngine.flipHorizontal(obj, pivot),
+            ),
+          ),
+          const SizedBox(width: 6),
+          _ActionButton(
+            icon: Icons.swap_vert_rounded,
+            tooltip: "Flip Vertical ('u' -> 'n')",
+            onTap: () => applyTransform(
+              (obj, pivot) => TransformEngine.flipVertical(obj, pivot),
+            ),
+          ),
+          const SizedBox(width: 6),
+          _ActionButton(
+            icon: Icons.copy_rounded,
+            tooltip: 'Duplicate (Cmd/Ctrl + D)',
+            onTap: () => controller.duplicateSelection(),
+          ),
+        ],
+      ),
+      const SizedBox(height: 10),
+      _RotationDialSection(
+        selectedObjects: isMulti ? selectedObjects : [selected],
+        controller: controller,
+      ),
+      const SizedBox(height: 12),
+      Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: const [
+          Text(
+            'Layer Order',
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+              color: Colors.grey,
+            ),
+          ),
+        ],
+      ),
+      const SizedBox(height: 6),
+      Row(
+        children: [
+          _ActionButton(
+            icon: Icons.vertical_align_top_rounded,
+            tooltip: 'Bring to Front (Cmd/Ctrl + Shift + ])',
+            onTap: () => controller.bringToFront(),
+          ),
+          const SizedBox(width: 6),
+          _ActionButton(
+            icon: Icons.keyboard_arrow_up_rounded,
+            tooltip: 'Bring Forward (Cmd/Ctrl + ])',
+            onTap: () => controller.bringForward(),
+          ),
+          const SizedBox(width: 6),
+          _ActionButton(
+            icon: Icons.keyboard_arrow_down_rounded,
+            tooltip: 'Send Backward (Cmd/Ctrl + [)',
+            onTap: () => controller.sendBackward(),
+          ),
+          const SizedBox(width: 6),
+          _ActionButton(
+            icon: Icons.vertical_align_bottom_rounded,
+            tooltip: 'Send to Back (Cmd/Ctrl + Shift + [)',
+            onTap: () => controller.sendToBack(),
+          ),
+        ],
+      ),
+      if (selected is LineObject && !isMulti) ...[
+        const SizedBox(height: 8),
+        SizedBox(
+          width: double.infinity,
+          child: OutlinedButton.icon(
+            icon: const Icon(Icons.gesture_rounded, size: 14, color: Colors.white),
+            label: const Text(
+              'Curve Line (Bend to Arc)',
+              style: TextStyle(
+                fontSize: 11,
+                color: Colors.white,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            style: OutlinedButton.styleFrom(
+              foregroundColor: Colors.white,
+              padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 10),
+              side: const BorderSide(color: Colors.white, width: 1.2),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(8),
+              ),
+            ),
+            onPressed: () {
+              final curved = CurveMorphEngine.curveLine(selected);
+              controller.executeCommand(
+                TransformObjectsCommand.single(
+                  oldObject: selected,
+                  newObject: curved,
+                ),
+              );
+            },
+          ),
+        ),
+      ],
+      if (selected is ArcObject && !isMulti) ...[
+        const SizedBox(height: 8),
+        SizedBox(
+          width: double.infinity,
+          child: OutlinedButton.icon(
+            icon: const Icon(Icons.polyline_rounded, size: 14, color: Colors.white),
+            label: const Text(
+              'Convert Arc to Curve Path',
+              style: TextStyle(
+                fontSize: 11,
+                color: Colors.white,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            style: OutlinedButton.styleFrom(
+              foregroundColor: Colors.white,
+              padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 10),
+              side: const BorderSide(color: Colors.white, width: 1.2),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(8),
+              ),
+            ),
+            onPressed: () {
+              final pathObj = CurveMorphEngine.convertArcToPath(selected);
+              controller.executeCommand(
+                TransformObjectsCommand.single(
+                  oldObject: selected,
+                  newObject: pathObj,
+                ),
+              );
+            },
+          ),
+        ),
+      ],
+      if (selected is PathObject && !isMulti) ...[
+        () {
+          final activeTool = ref.watch(toolControllerProvider);
+          final bool isVectorMode = activeTool is PathEditTool &&
+              activeTool.targetObjectId == selected.id;
+          final anchorCount = PathNodeEngine.extractNodes(selected)
+              .where((n) => n.isAnchor)
+              .length;
+
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const SizedBox(height: 10),
+              const Divider(height: 1, color: Color(0x1F808080)),
+              const SizedBox(height: 10),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const Text(
+                    'Curve Vector Nodes',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      color: Colors.grey,
+                    ),
+                  ),
+                  Text(
+                    '$anchorCount Anchors',
+                    style: const TextStyle(
+                      fontSize: 11,
+                      fontFamily: 'monospace',
+                      color: Color(0xFFB9FF66),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  icon: Icon(
+                    isVectorMode
+                        ? Icons.check_circle_outline_rounded
+                        : Icons.gesture_rounded,
+                    size: 14,
+                    color: isVectorMode ? const Color(0xFFB9FF66) : Colors.white,
+                  ),
+                  label: Text(
+                    isVectorMode ? 'Done Editing Nodes' : 'Edit Curve Tangents',
+                    style: TextStyle(
+                      fontSize: 11,
+                      color:
+                          isVectorMode ? const Color(0xFFB9FF66) : Colors.white,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: Colors.white,
+                    padding:
+                        const EdgeInsets.symmetric(vertical: 8, horizontal: 10),
+                    side: BorderSide(
+                      color:
+                          isVectorMode ? const Color(0xFFB9FF66) : Colors.white,
+                      width: 1.2,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                  ),
+                  onPressed: () {
+                    if (isVectorMode) {
+                      ref
+                          .read(toolControllerProvider.notifier)
+                          .setTool(SelectTool());
+                    } else {
+                      ref.read(toolControllerProvider.notifier).setTool(
+                            PathEditTool(targetObjectId: selected.id),
+                          );
+                    }
+                  },
+                ),
+              ),
+              const SizedBox(height: 6),
+              Row(
+                children: [
+                  Expanded(
+                    child: Tooltip(
+                      message:
+                          'Indent top vertex downwards (creates a heart or apple dip)',
+                      child: OutlinedButton(
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(vertical: 6),
+                          side: const BorderSide(
+                              color: Color(0x33FFFFFF), width: 1.0),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                        ),
+                        onPressed: () {
+                          final morphed =
+                              PathNodeEngine.deformTopApex(selected, 25.0);
+                          controller.executeCommand(
+                            UpdateObjectCommand(
+                              oldObject: selected,
+                              newObject: morphed,
+                            ),
+                          );
+                        },
+                        child: const Text('Dent Top',
+                            style: TextStyle(fontSize: 10)),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Tooltip(
+                      message:
+                          'Lift top vertex upwards (creates an egg or teardrop tip)',
+                      child: OutlinedButton(
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(vertical: 6),
+                          side: const BorderSide(
+                              color: Color(0x33FFFFFF), width: 1.0),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                        ),
+                        onPressed: () {
+                          final morphed =
+                              PathNodeEngine.deformTopApex(selected, -25.0);
+                          controller.executeCommand(
+                            UpdateObjectCommand(
+                              oldObject: selected,
+                              newObject: morphed,
+                            ),
+                          );
+                        },
+                        child: const Text('Lift Top',
+                            style: TextStyle(fontSize: 10)),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          );
+        }(),
+      ],
+    ];
+  }
 }
 
 class _PropertyRow extends StatelessWidget {
@@ -634,3 +1012,134 @@ class _StyleToggleButton extends StatelessWidget {
     );
   }
 }
+
+class _ActionButton extends StatelessWidget {
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback onTap;
+
+  const _ActionButton({
+    required this.icon,
+    required this.tooltip,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Expanded(
+      child: Tooltip(
+        message: tooltip,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(8),
+          onTap: onTap,
+          child: Container(
+            padding: const EdgeInsets.symmetric(vertical: 6),
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: const Color(0x14808080),
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: const Color(0x1F808080)),
+            ),
+            child: Icon(icon, size: 16),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _RotationDialSection extends StatefulWidget {
+  final List<CanvasObject> selectedObjects;
+  final CanvasController controller;
+
+  const _RotationDialSection({
+    required this.selectedObjects,
+    required this.controller,
+  });
+
+  @override
+  State<_RotationDialSection> createState() => _RotationDialSectionState();
+}
+
+class _RotationDialSectionState extends State<_RotationDialSection> {
+  List<CanvasObject>? _snapshot;
+  double _currentAngle = 0.0;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            const Text(
+              'Rotation',
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+                color: Colors.grey,
+              ),
+            ),
+            Text(
+              '${_currentAngle.round()}°',
+              style: const TextStyle(
+                fontSize: 11,
+                fontFamily: 'monospace',
+                fontWeight: FontWeight.w600,
+                color: Color(0xFFB9FF66),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        Center(
+          child: RotationDialWidget(
+            currentAngleDegrees: _currentAngle,
+            onAngleChangeStart: () {
+              _snapshot = List.of(widget.selectedObjects);
+            },
+            onAngleChanged: (deg) {
+              final snapshot = _snapshot ?? widget.selectedObjects;
+              final double rad = deg * math.pi / 180.0;
+              final Offset centroid =
+                  TransformEngine.calculateCentroid(snapshot);
+
+              final drafts = snapshot
+                  .map((o) => TransformEngine.rotateBy(o, rad, centroid))
+                  .toList();
+
+              widget.controller.setDraftObjects(drafts);
+              setState(() {
+                _currentAngle = deg;
+              });
+            },
+            onAngleChangeEnd: (deg) {
+              final snapshot = _snapshot ?? widget.selectedObjects;
+              final double rad = deg * math.pi / 180.0;
+              final Offset centroid =
+                  TransformEngine.calculateCentroid(snapshot);
+
+              final transformed = snapshot
+                  .map((o) => TransformEngine.rotateBy(o, rad, centroid))
+                  .toList();
+
+              widget.controller.executeCommand(
+                TransformObjectsCommand(
+                  oldList: snapshot,
+                  newList: transformed,
+                ),
+              );
+              widget.controller.setDraftObjects(null);
+              _snapshot = null;
+              setState(() {
+                _currentAngle = deg;
+              });
+            },
+          ),
+        ),
+      ],
+    );
+  }
+}
+

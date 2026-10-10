@@ -11,6 +11,7 @@ import 'package:paintit/features/canvas_engine/domain/tools/line_tool.dart';
 import 'package:paintit/features/canvas_engine/domain/tools/polygon_tool.dart';
 import 'package:paintit/features/canvas_engine/domain/tools/rectangle_tool.dart';
 import 'package:paintit/features/canvas_engine/domain/tools/select_tool.dart';
+import 'package:paintit/features/canvas_engine/domain/tools/path_edit_tool.dart';
 import 'package:paintit/features/canvas_engine/presentation/widgets/codegen_drawer.dart';
 import 'package:paintit/features/canvas_engine/presentation/widgets/image_upload_modal.dart';
 import 'package:paintit/features/canvas_engine/presentation/widgets/import_shape_dialog.dart';
@@ -86,6 +87,17 @@ class CanvasToolbar extends ConsumerWidget {
         accentColor: accentColor,
       ),
       gap(),
+
+      if (activeTool is PathEditTool) ...[
+        _ToolButton(
+          icon: Icons.gesture_rounded,
+          tooltip: 'Vector Edit Mode (Esc or click to exit)',
+          isActive: true,
+          onPressed: () => toolController.setTool(SelectTool()),
+          accentColor: accentColor,
+        ),
+        gap(),
+      ],
 
       // Tool: Hand / Pan
       _ToolButton(

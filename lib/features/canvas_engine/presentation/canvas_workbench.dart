@@ -108,13 +108,79 @@ class _CanvasWorkbenchState extends ConsumerState<CanvasWorkbench> {
       }
     }
 
-    // Reset Zoom to 100%: Cmd/Ctrl + 0
-    if ((isMeta || isControl) &&
-        event.logicalKey == LogicalKeyboardKey.digit0) {
-      canvasController.updateViewport(
-        const CanvasViewport(position: Offset.zero, zoomScale: 1.0),
-      );
-      return KeyEventResult.handled;
+    // Modifier-based Shortcuts: Cmd / Ctrl + ...
+    if (isMeta || isControl) {
+      // Copy: Cmd/Ctrl + C
+      if (event.logicalKey == LogicalKeyboardKey.keyC) {
+        canvasController.copySelection();
+        return KeyEventResult.handled;
+      }
+
+      // Paste: Cmd/Ctrl + V
+      if (event.logicalKey == LogicalKeyboardKey.keyV) {
+        canvasController.paste();
+        return KeyEventResult.handled;
+      }
+
+      // Duplicate: Cmd/Ctrl + D
+      if (event.logicalKey == LogicalKeyboardKey.keyD) {
+        canvasController.duplicateSelection();
+        return KeyEventResult.handled;
+      }
+
+      // Undo: Cmd/Ctrl + Z (without Shift)
+      if (event.logicalKey == LogicalKeyboardKey.keyZ && !isShift) {
+        canvasController.undo();
+        return KeyEventResult.handled;
+      }
+
+      // Redo: Cmd/Ctrl + Shift + Z
+      if (event.logicalKey == LogicalKeyboardKey.keyZ && isShift) {
+        canvasController.redo();
+        return KeyEventResult.handled;
+      }
+
+      // Bring to Front: Cmd/Ctrl + Shift + ]
+      if (event.logicalKey == LogicalKeyboardKey.bracketRight && isShift) {
+        canvasController.bringToFront();
+        return KeyEventResult.handled;
+      }
+
+      // Bring Forward: Cmd/Ctrl + ]
+      if (event.logicalKey == LogicalKeyboardKey.bracketRight && !isShift) {
+        canvasController.bringForward();
+        return KeyEventResult.handled;
+      }
+
+      // Send to Back: Cmd/Ctrl + Shift + [
+      if (event.logicalKey == LogicalKeyboardKey.bracketLeft && isShift) {
+        canvasController.sendToBack();
+        return KeyEventResult.handled;
+      }
+
+      // Send Backward: Cmd/Ctrl + [
+      if (event.logicalKey == LogicalKeyboardKey.bracketLeft && !isShift) {
+        canvasController.sendBackward();
+        return KeyEventResult.handled;
+      }
+
+      // Reset Zoom to 100%: Cmd/Ctrl + 0
+      if (event.logicalKey == LogicalKeyboardKey.digit0) {
+        canvasController.updateViewport(
+          const CanvasViewport(position: Offset.zero, zoomScale: 1.0),
+        );
+        return KeyEventResult.handled;
+      }
+    }
+
+    // Escape or Enter exits PathEditTool back to standard SelectTool
+    if (event.logicalKey == LogicalKeyboardKey.escape ||
+        event.logicalKey == LogicalKeyboardKey.enter) {
+      final activeTool = ref.read(toolControllerProvider);
+      if (activeTool.name == 'Vector Edit') {
+        ref.read(toolControllerProvider.notifier).setTool(SelectTool());
+        return KeyEventResult.handled;
+      }
     }
 
     return KeyEventResult.ignored;
@@ -123,6 +189,7 @@ class _CanvasWorkbenchState extends ConsumerState<CanvasWorkbench> {
   @override
   Widget build(BuildContext context) {
     final engineState = ref.watch(canvasControllerProvider);
+    final activeTool = ref.watch(toolControllerProvider);
     final scene = engineState.scene;
     final viewport = scene.viewport;
 
@@ -198,6 +265,7 @@ class _CanvasWorkbenchState extends ConsumerState<CanvasWorkbench> {
                         draftObject: engineState.draftObject,
                         marqueeRect: engineState.marqueeRect,
                         selectionColor: selectionColor,
+                        activeTool: activeTool,
                       ),
                     ),
                   ),
