@@ -86,11 +86,19 @@ class PathSubpathEngine {
         if (i == j || absorbedIndices.contains(j)) continue;
 
         final Rect innerBounds = boundsList[j];
+        // Fast rejection: if inner bounds are not strictly inside outer bounds, skip immediately
+        if (innerBounds.width >= outerBounds.width ||
+            innerBounds.height >= outerBounds.height ||
+            innerBounds.left < outerBounds.left ||
+            innerBounds.right > outerBounds.right ||
+            innerBounds.top < outerBounds.top ||
+            innerBounds.bottom > outerBounds.bottom) {
+          continue;
+        }
+
         // If contour j is completely within contour i and noticeably smaller,
         // it is an interior cutout (hole) of contour i.
-        if (outerBounds.contains(innerBounds.center) &&
-            innerBounds.width < outerBounds.width &&
-            innerBounds.height < outerBounds.height) {
+        if (outerBounds.contains(innerBounds.center)) {
           combined.addAll(groups[j]);
           absorbedIndices.add(j);
         }

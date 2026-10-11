@@ -100,5 +100,32 @@ void main() {
       expect(bounds.width, closeTo(80.0, 0.1));
       expect(bounds.height, closeTo(80.0, 0.1));
     });
+
+    test('ignores id attributes and defs/metadata so preview is not distorted', () {
+      const svgWithDefsAndMetadata = '''
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+          <metadata><c2pa:manifest>AAAWgmp1bWIAAAAeanVtZGMycGE...</c2pa:manifest></metadata>
+          <defs>
+            <linearGradient id="bg"><stop offset="0" /></linearGradient>
+            <linearGradient id="nib"><stop offset="0" /></linearGradient>
+            <mask id="cut">
+              <path d="M 0 0 L 10 10" />
+            </mask>
+          </defs>
+          <path d="M 100 100 L 500 100 L 500 500 L 100 500 Z" fill="#fff" />
+        </svg>
+      ''';
+
+      final discrete = SvgPathParser.extractDiscretePathData(svgWithDefsAndMetadata);
+      expect(discrete.length, 1);
+      expect(discrete.first, 'M 100 100 L 500 100 L 500 500 L 100 500 Z');
+
+      final Path path = SvgPathParser.parse(svgWithDefsAndMetadata);
+      final Rect bounds = path.getBounds();
+      expect(bounds.left, 100.0);
+      expect(bounds.top, 100.0);
+      expect(bounds.right, 500.0);
+      expect(bounds.bottom, 500.0);
+    });
   });
 }

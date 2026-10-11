@@ -190,13 +190,20 @@ class _ImageUploadModalState extends ConsumerState<ImageUploadModal>
     }
   }
 
-  void _importSvgDirectly() {
-    if (_pendingSvgContent == null) return;
+  Future<void> _importSvgDirectly() async {
+    if (_pendingSvgContent == null || _isProcessing) return;
+    setState(() {
+      _isProcessing = true;
+      _processingStage = 'Importing vector paths to canvas…';
+    });
+    await Future<void>.delayed(const Duration(milliseconds: 32));
+
     try {
       final discretePaths =
           SvgPathParser.extractDiscretePathData(_pendingSvgContent!);
       if (discretePaths.isEmpty) {
         setState(() {
+          _isProcessing = false;
           _errorMessage =
               'No vector paths could be found in this SVG document.';
           _validationResult = null;
@@ -220,10 +227,15 @@ class _ImageUploadModalState extends ConsumerState<ImageUploadModal>
         );
         final separated = PathSubpathEngine.separateSubpaths(temp);
         rawParts.addAll(separated);
+
+        if (discretePaths.length > 4 && i % 4 == 0) {
+          await Future<void>.delayed(Duration.zero);
+        }
       }
 
       if (rawParts.isEmpty) {
         setState(() {
+          _isProcessing = false;
           _errorMessage =
               'No valid vector geometry could be parsed from this SVG.';
           _validationResult = null;
@@ -272,6 +284,7 @@ class _ImageUploadModalState extends ConsumerState<ImageUploadModal>
         controller.executeCommand(AddObjectsCommand(addedObjects: newObjects));
       }
 
+      if (!mounted) return;
       Navigator.of(context).pop();
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -284,6 +297,7 @@ class _ImageUploadModalState extends ConsumerState<ImageUploadModal>
       );
     } catch (e) {
       setState(() {
+        _isProcessing = false;
         _errorMessage = 'Failed to parse SVG: $e';
         _validationResult = null;
       });
@@ -1102,16 +1116,28 @@ class _ImageUploadModalState extends ConsumerState<ImageUploadModal>
                         borderRadius: BorderRadius.circular(8),
                       ),
                     ),
-                    icon: const Icon(Icons.download_done_rounded, size: 16),
+                    icon: _isProcessing
+                        ? const SizedBox(
+                            width: 14,
+                            height: 14,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              valueColor:
+                                  AlwaysStoppedAnimation(Color(0xFF0F141C)),
+                            ),
+                          )
+                        : const Icon(Icons.download_done_rounded, size: 16),
                     label: Text(
-                      'Import "${_pendingSvgName ?? 'SVG'}" directly to Canvas',
+                      _isProcessing
+                          ? 'Importing…'
+                          : 'Import "${_pendingSvgName ?? 'SVG'}" directly to Canvas',
                       style: const TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w700,
                       ),
                       overflow: TextOverflow.ellipsis,
                     ),
-                    onPressed: _importSvgDirectly,
+                    onPressed: _isProcessing ? null : _importSvgDirectly,
                   ),
                 ),
               ],

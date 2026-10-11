@@ -9,10 +9,7 @@ class SvgParsedResult {
   final Path path;
   final List<PathCommand> commands;
 
-  const SvgParsedResult({
-    required this.path,
-    required this.commands,
-  });
+  const SvgParsedResult({required this.path, required this.commands});
 }
 
 /// Parses SVG path definition strings (`d="..."`) into Flutter [Path] instances.
@@ -34,11 +31,33 @@ class SvgPathParser {
   /// Parses raw SVG string, `<path d="..." />` element, or path data into
   /// a Flutter [Path] and corresponding [PathCommand] instructions.
   static SvgParsedResult parseWithCommands(String svgOrPathData) {
-    final String cleanData = _extractPathData(svgOrPathData);
-    if (cleanData.isEmpty) {
+    final List<String> discrete = extractDiscretePathData(svgOrPathData);
+    if (discrete.isEmpty) {
       return SvgParsedResult(path: Path(), commands: const <PathCommand>[]);
     }
 
+    if (discrete.length == 1) {
+      return _parseSinglePathWithCommands(discrete.first);
+    }
+
+    final Path compositePath = Path();
+    final List<PathCommand> compositeCommands = <PathCommand>[];
+
+    for (final pathData in discrete) {
+      final singleResult = _parseSinglePathWithCommands(pathData);
+      final bounds = singleResult.path.getBounds();
+      if (singleResult.commands.isNotEmpty ||
+          bounds.width > 0 ||
+          bounds.height > 0) {
+        compositePath.addPath(singleResult.path, Offset.zero);
+        compositeCommands.addAll(singleResult.commands);
+      }
+    }
+
+    return SvgParsedResult(path: compositePath, commands: compositeCommands);
+  }
+
+  static SvgParsedResult _parseSinglePathWithCommands(String cleanData) {
     final List<String> tokens = _tokenize(cleanData);
     if (tokens.isEmpty) {
       return SvgParsedResult(path: Path(), commands: const <PathCommand>[]);
@@ -55,13 +74,18 @@ class SvgPathParser {
     String lastCommand = '';
 
     int i = 0;
-    String currentCommand = 'M';
+    String currentCommand = '';
 
     while (i < tokens.length) {
+      final int startIndex = i;
       final token = tokens[i];
       if (_isCommand(token)) {
         currentCommand = token;
         i++;
+      } else if (currentCommand.isEmpty) {
+        // SVG paths must start with a valid command (e.g. M/m).
+        i++;
+        continue;
       }
 
       switch (currentCommand) {
@@ -165,7 +189,9 @@ class SvgPathParser {
             currentX = double.tryParse(tokens[i++]) ?? currentX;
             currentY = double.tryParse(tokens[i++]) ?? currentY;
             path.cubicTo(x1, y1, x2, y2, currentX, currentY);
-            commands.add(PathCommand.cubicTo(x1, y1, x2, y2, currentX, currentY));
+            commands.add(
+              PathCommand.cubicTo(x1, y1, x2, y2, currentX, currentY),
+            );
             lastControlX = x2;
             lastControlY = y2;
           }
@@ -180,7 +206,9 @@ class SvgPathParser {
             currentX += double.tryParse(tokens[i++]) ?? 0.0;
             currentY += double.tryParse(tokens[i++]) ?? 0.0;
             path.cubicTo(x1, y1, x2, y2, currentX, currentY);
-            commands.add(PathCommand.cubicTo(x1, y1, x2, y2, currentX, currentY));
+            commands.add(
+              PathCommand.cubicTo(x1, y1, x2, y2, currentX, currentY),
+            );
             lastControlX = x2;
             lastControlY = y2;
           }
@@ -207,7 +235,9 @@ class SvgPathParser {
             currentX = double.tryParse(tokens[i++]) ?? currentX;
             currentY = double.tryParse(tokens[i++]) ?? currentY;
             path.cubicTo(x1, y1, x2, y2, currentX, currentY);
-            commands.add(PathCommand.cubicTo(x1, y1, x2, y2, currentX, currentY));
+            commands.add(
+              PathCommand.cubicTo(x1, y1, x2, y2, currentX, currentY),
+            );
             lastControlX = x2;
             lastControlY = y2;
           }
@@ -234,7 +264,9 @@ class SvgPathParser {
             currentX += double.tryParse(tokens[i++]) ?? 0.0;
             currentY += double.tryParse(tokens[i++]) ?? 0.0;
             path.cubicTo(x1, y1, x2, y2, currentX, currentY);
-            commands.add(PathCommand.cubicTo(x1, y1, x2, y2, currentX, currentY));
+            commands.add(
+              PathCommand.cubicTo(x1, y1, x2, y2, currentX, currentY),
+            );
             lastControlX = x2;
             lastControlY = y2;
           }
@@ -249,14 +281,16 @@ class SvgPathParser {
             currentX = double.tryParse(tokens[i++]) ?? currentX;
             currentY = double.tryParse(tokens[i++]) ?? currentY;
             path.quadraticBezierTo(x1, y1, currentX, currentY);
-            commands.add(PathCommand.cubicTo(
-              prevX + (2.0 / 3.0) * (x1 - prevX),
-              prevY + (2.0 / 3.0) * (y1 - prevY),
-              currentX + (2.0 / 3.0) * (x1 - currentX),
-              currentY + (2.0 / 3.0) * (y1 - currentY),
-              currentX,
-              currentY,
-            ));
+            commands.add(
+              PathCommand.cubicTo(
+                prevX + (2.0 / 3.0) * (x1 - prevX),
+                prevY + (2.0 / 3.0) * (y1 - prevY),
+                currentX + (2.0 / 3.0) * (x1 - currentX),
+                currentY + (2.0 / 3.0) * (y1 - currentY),
+                currentX,
+                currentY,
+              ),
+            );
             lastControlX = x1;
             lastControlY = y1;
           }
@@ -271,14 +305,16 @@ class SvgPathParser {
             currentX += double.tryParse(tokens[i++]) ?? 0.0;
             currentY += double.tryParse(tokens[i++]) ?? 0.0;
             path.quadraticBezierTo(x1, y1, currentX, currentY);
-            commands.add(PathCommand.cubicTo(
-              prevX + (2.0 / 3.0) * (x1 - prevX),
-              prevY + (2.0 / 3.0) * (y1 - prevY),
-              currentX + (2.0 / 3.0) * (x1 - currentX),
-              currentY + (2.0 / 3.0) * (y1 - currentY),
-              currentX,
-              currentY,
-            ));
+            commands.add(
+              PathCommand.cubicTo(
+                prevX + (2.0 / 3.0) * (x1 - prevX),
+                prevY + (2.0 / 3.0) * (y1 - prevY),
+                currentX + (2.0 / 3.0) * (x1 - currentX),
+                currentY + (2.0 / 3.0) * (y1 - currentY),
+                currentX,
+                currentY,
+              ),
+            );
             lastControlX = x1;
             lastControlY = y1;
           }
@@ -364,6 +400,11 @@ class SvgPathParser {
           i++;
           break;
       }
+
+      // Safeguard against infinite loops: ensure pointer advances
+      if (i <= startIndex) {
+        i++;
+      }
       lastCommand = currentCommand;
     }
 
@@ -379,14 +420,25 @@ class SvgPathParser {
     final String trimmed = input.trim();
     if (trimmed.isEmpty) return const [];
 
+    String cleaned = trimmed;
+    // 1. Strip non-rendering XML definitions: <metadata> and <defs>
+    cleaned = cleaned.replaceAll(
+      RegExp(r'<metadata[\s\S]*?<\/metadata>', caseSensitive: false),
+      '',
+    );
+    cleaned = cleaned.replaceAll(
+      RegExp(r'<defs[\s\S]*?<\/defs>', caseSensitive: false),
+      '',
+    );
+
     final List<String> paths = [];
 
-    // 1. Extract all SVG <path d="..." /> definitions
-    final RegExp dAttrRegex = RegExp(
-      r'''d\s*=\s*["']([^"']+)["']''',
+    // 2. Extract <path ... d="..." ...> definitions (scoped strictly to <path> tags)
+    final RegExp pathTagRegex = RegExp(
+      r'''<path\b[^>]*?\bd\s*=\s*["']([^"']+)["']''',
       caseSensitive: false,
     );
-    for (final match in dAttrRegex.allMatches(trimmed)) {
+    for (final match in pathTagRegex.allMatches(cleaned)) {
       if (match.groupCount >= 1) {
         final dVal = match.group(1)!.trim();
         if (dVal.isNotEmpty) {
@@ -395,15 +447,18 @@ class SvgPathParser {
       }
     }
 
-    // 2. Extract <polygon points="..." /> elements
+    // 3. Extract <polygon points="..." /> elements
     final RegExp polygonRegex = RegExp(
-      r'''<polygon[^>]*points\s*=\s*["']([^"']+)["'][^>]*>''',
+      r'''<polygon\b[^>]*?\bpoints\s*=\s*["']([^"']+)["']''',
       caseSensitive: false,
     );
-    for (final match in polygonRegex.allMatches(trimmed)) {
+    for (final match in polygonRegex.allMatches(cleaned)) {
       if (match.groupCount >= 1) {
         final pointsRaw = match.group(1)!.trim();
-        final pointPairs = pointsRaw.split(RegExp(r'[\s,]+')).where((s) => s.isNotEmpty).toList();
+        final pointPairs = pointsRaw
+            .split(RegExp(r'[\s,]+'))
+            .where((s) => s.isNotEmpty)
+            .toList();
         if (pointPairs.length >= 2) {
           final StringBuffer sb = StringBuffer();
           sb.write('M ${pointPairs[0]} ${pointPairs[1]} ');
@@ -416,8 +471,46 @@ class SvgPathParser {
       }
     }
 
+    // 4. Extract <polyline points="..." /> elements
+    final RegExp polylineRegex = RegExp(
+      r'''<polyline\b[^>]*?\bpoints\s*=\s*["']([^"']+)["']''',
+      caseSensitive: false,
+    );
+    for (final match in polylineRegex.allMatches(cleaned)) {
+      if (match.groupCount >= 1) {
+        final pointsRaw = match.group(1)!.trim();
+        final pointPairs = pointsRaw
+            .split(RegExp(r'[\s,]+'))
+            .where((s) => s.isNotEmpty)
+            .toList();
+        if (pointPairs.length >= 2) {
+          final StringBuffer sb = StringBuffer();
+          sb.write('M ${pointPairs[0]} ${pointPairs[1]} ');
+          for (int p = 2; p + 1 < pointPairs.length; p += 2) {
+            sb.write('L ${pointPairs[p]} ${pointPairs[p + 1]} ');
+          }
+          paths.add(sb.toString().trim());
+        }
+      }
+    }
+
     if (paths.isNotEmpty) {
       return paths;
+    }
+
+    // If input is XML/SVG document but contained no path definitions
+    if (trimmed.startsWith('<') || trimmed.contains('<svg')) {
+      return const [];
+    }
+
+    // Check if raw string is formatted like d="..."
+    final RegExp dAttrRegex = RegExp(
+      r'''^\s*d\s*=\s*["']([^"']+)["']\s*$''',
+      caseSensitive: false,
+    );
+    final dMatch = dAttrRegex.firstMatch(trimmed);
+    if (dMatch != null && dMatch.groupCount >= 1) {
+      return [dMatch.group(1)!.trim()];
     }
 
     return [trimmed];
@@ -448,12 +541,6 @@ class SvgPathParser {
           ..multiply(Matrix4.translationValues(-bounds.left, -bounds.top, 0.0));
 
     return path.transform(matrix.storage);
-  }
-
-  static String _extractPathData(String input) {
-    final list = extractDiscretePathData(input);
-    if (list.isEmpty) return '';
-    return list.join(' ');
   }
 
   static bool _isCommand(String token) {

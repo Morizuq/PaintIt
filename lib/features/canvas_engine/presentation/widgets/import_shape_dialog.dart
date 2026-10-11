@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -17,7 +18,9 @@ import 'package:paintit/shared/design_system/widgets/universal_color_picker.dart
 
 /// Modal dialog allowing users to import complex vector shapes via presets or raw SVG path data.
 class ImportShapeDialog extends ConsumerStatefulWidget {
-  const ImportShapeDialog({super.key});
+  final CanvasSvgPicker? svgPicker;
+
+  const ImportShapeDialog({super.key, this.svgPicker});
 
   static Future<void> show(BuildContext context) {
     return showDialog(
@@ -42,16 +45,45 @@ class _ImportShapeDialogState extends ConsumerState<ImportShapeDialog>
   PaintingStyle _paintingStyle = PaintingStyle.fill;
   final double _strokeWidth = 3.0;
 
+  bool _isImporting = false;
+  bool _isPickingSvg = false;
+  bool _isParsingPreview = false;
+  String? _errorMessage;
+  Timer? _debounceTimer;
+
+  late final CanvasSvgPicker _svgPicker;
+
   Future<void> _pickSvgFile() async {
-    const picker = CanvasSvgPicker();
-    final result = await picker.pickSvgFile();
-    if (result != null) {
-      setState(() {
-        _tabController.index = 1;
-        _svgTextController.text = result.content;
-        _uploadedSvgFileName = result.fileName;
-      });
-      _updatePreview();
+    if (_isPickingSvg || _isImporting) return;
+    setState(() {
+      _isPickingSvg = true;
+      _errorMessage = null;
+    });
+
+    try {
+      final result = await _svgPicker.pickSvgFile();
+      if (result != null) {
+        if (!mounted) return;
+        setState(() {
+          _tabController.index = 1;
+          _svgTextController.text = result.content;
+          _uploadedSvgFileName = result.fileName;
+        });
+        _updatePreview();
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _errorMessage = 'Could not load SVG file: $e';
+        });
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isPickingSvg = false;
+          _isParsingPreview = false;
+        });
+      }
     }
   }
 
@@ -67,6 +99,7 @@ class _ImportShapeDialogState extends ConsumerState<ImportShapeDialog>
   @override
   void initState() {
     super.initState();
+    _svgPicker = widget.svgPicker ?? const CanvasSvgPicker();
     _tabController = TabController(length: 2, vsync: this);
     _tabController.addListener(() {
       if (_tabController.indexIsChanging) {
@@ -80,52 +113,128 @@ class _ImportShapeDialogState extends ConsumerState<ImportShapeDialog>
 
   @override
   void dispose() {
+    _debounceTimer?.cancel();
     _tabController.dispose();
     _svgTextController.dispose();
     super.dispose();
   }
 
-  void _updatePreview() {
+  void _onSvgTextChanged(String text) {
+    _debounceTimer?.cancel();
     setState(() {
-      if (_tabController.index == 0) {
-        _currentPreviewPath =
-            PresetShapeLibrary.all[_selectedPresetIndex].pathBuilder();
-      } else {
-        final text = _svgTextController.text.trim();
-        if (text.isNotEmpty) {
-          _currentPreviewPath = SvgPathParser.parse(text);
-        } else {
-          _currentPreviewPath = null;
-        }
-      }
+      _isParsingPreview = true;
+      _errorMessage = null;
+    });
+    _debounceTimer = Timer(const Duration(milliseconds: 250), () {
+      _updatePreview();
     });
   }
 
-  void _importToCanvas() {
-    if (_currentPreviewPath == null) return;
+  void _updatePreview() {
+    if (_tabController.index == 0) {
+      if (mounted) {
+        setState(() {
+          _currentPreviewPath =
+              PresetShapeLibrary.all[_selectedPresetIndex].pathBuilder();
+          _isParsingPreview = false;
+        });
+      }
+      return;
+    }
 
-    final controller = ref.read(canvasControllerProvider.notifier);
-    final scene = ref.read(canvasControllerProvider).scene;
+    final text = _svgTextController.text.trim();
+    if (text.isEmpty) {
+      if (mounted) {
+        setState(() {
+          _currentPreviewPath = null;
+          _isParsingPreview = false;
+        });
+      }
+      return;
+    }
 
-    // Center in world coordinates based on current viewport
-    final double zoom = scene.viewport.zoomScale;
-    final Offset worldCenter = Offset(
-      -scene.viewport.position.dx / zoom + 400.0 / zoom,
-      -scene.viewport.position.dy / zoom + 300.0 / zoom,
-    );
+    try {
+      final parsed = SvgPathParser.parse(text);
+      final bounds = parsed.getBounds();
+      final isEmptyGeometry = bounds.width <= 0 && bounds.height <= 0;
+      if (mounted) {
+        setState(() {
+          _currentPreviewPath = isEmptyGeometry ? null : parsed;
+          _isParsingPreview = false;
+          if (isEmptyGeometry) {
+            _errorMessage = 'No valid vector geometry found in input.';
+          }
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _currentPreviewPath = null;
+          _isParsingPreview = false;
+          _errorMessage = 'Invalid SVG geometry: $e';
+        });
+      }
+    }
+  }
 
-    final List<PathObject> rawParts = [];
+  Future<void> _importToCanvas() async {
+    if (_currentPreviewPath == null || _isImporting) return;
 
-    if (_tabController.index == 1) {
-      final text = _svgTextController.text.trim();
-      final discretePaths = SvgPathParser.extractDiscretePathData(text);
-      for (int i = 0; i < discretePaths.length; i++) {
-        final parsed = SvgPathParser.parseWithCommands(discretePaths[i]);
+    setState(() {
+      _isImporting = true;
+      _errorMessage = null;
+    });
+
+    // Critical: Yield at least one full Flutter rendering frame (32ms)
+    // so the button progress spinner and dark overlay paint immediately.
+    await Future<void>.delayed(const Duration(milliseconds: 32));
+
+    try {
+      final controller = ref.read(canvasControllerProvider.notifier);
+      final scene = ref.read(canvasControllerProvider).scene;
+
+      // Center in world coordinates based on current viewport
+      final double zoom = scene.viewport.zoomScale;
+      final Offset worldCenter = Offset(
+        -scene.viewport.position.dx / zoom + 400.0 / zoom,
+        -scene.viewport.position.dy / zoom + 300.0 / zoom,
+      );
+
+      final List<PathObject> rawParts = [];
+
+      if (_tabController.index == 1) {
+        final text = _svgTextController.text.trim();
+        final discretePaths = SvgPathParser.extractDiscretePathData(text);
+
+        for (int i = 0; i < discretePaths.length; i++) {
+          final parsed = SvgPathParser.parseWithCommands(discretePaths[i]);
+          final bounds = parsed.path.getBounds();
+          if (bounds.width <= 0 && bounds.height <= 0) continue;
+
+          final temp = PathObject(
+            id: 'temp_$i',
+            position: parsed.path.getBounds().topLeft,
+            path: parsed.path,
+            commands: parsed.commands.isNotEmpty ? parsed.commands : null,
+            paintConfig: PaintConfig(
+              color: _selectedColor,
+              paintingStyle: _paintingStyle,
+              strokeWidth: _strokeWidth,
+            ),
+          );
+          final separated = PathSubpathEngine.separateSubpaths(temp);
+          rawParts.addAll(separated);
+
+          // Yield execution between batches so the UI remains fluid
+          if (discretePaths.length > 4 && i % 4 == 0) {
+            await Future<void>.delayed(Duration.zero);
+          }
+        }
+      } else {
         final temp = PathObject(
-          id: 'temp_$i',
-          position: parsed.path.getBounds().topLeft,
-          path: parsed.path,
-          commands: parsed.commands.isNotEmpty ? parsed.commands : null,
+          id: 'temp_preset',
+          position: _currentPreviewPath!.getBounds().topLeft,
+          path: _currentPreviewPath!,
           paintConfig: PaintConfig(
             color: _selectedColor,
             paintingStyle: _paintingStyle,
@@ -135,153 +244,168 @@ class _ImportShapeDialogState extends ConsumerState<ImportShapeDialog>
         final separated = PathSubpathEngine.separateSubpaths(temp);
         rawParts.addAll(separated);
       }
-    } else {
-      final temp = PathObject(
-        id: 'temp_preset',
-        position: _currentPreviewPath!.getBounds().topLeft,
-        path: _currentPreviewPath!,
-        paintConfig: PaintConfig(
-          color: _selectedColor,
-          paintingStyle: _paintingStyle,
-          strokeWidth: _strokeWidth,
-        ),
-      );
-      final separated = PathSubpathEngine.separateSubpaths(temp);
-      rawParts.addAll(separated);
-    }
 
-    if (rawParts.isEmpty) return;
-
-    // Calculate unified collective bounding box across all parts
-    Rect? collectiveBounds;
-    for (final p in rawParts) {
-      collectiveBounds = collectiveBounds == null
-          ? p.bounds
-          : collectiveBounds.expandToInclude(p.bounds);
-    }
-    if (collectiveBounds == null ||
-        collectiveBounds.width <= 0 ||
-        collectiveBounds.height <= 0) {
-      return;
-    }
-
-    final Rect nonNullBounds = collectiveBounds;
-    const Size targetSize = Size(160, 160);
-    final double scaleX = targetSize.width / nonNullBounds.width;
-    final double scaleY = targetSize.height / nonNullBounds.height;
-    final double scale = math.min(scaleX, scaleY);
-    final double tx = worldCenter.dx - (nonNullBounds.width * scale) / 2.0;
-    final double ty = worldCenter.dy - (nonNullBounds.height * scale) / 2.0;
-
-    Offset mapPt(Offset o) => Offset(
-      (o.dx - nonNullBounds.left) * scale + tx,
-      (o.dy - nonNullBounds.top) * scale + ty,
-    );
-
-    final Matrix4 matrix = Matrix4.translationValues(tx, ty, 0.0)
-      ..multiply(Matrix4.diagonal3Values(scale, scale, 1.0))
-      ..multiply(Matrix4.translationValues(-nonNullBounds.left, -nonNullBounds.top, 0.0));
-
-    final int timestamp = DateTime.now().millisecondsSinceEpoch % 10000;
-    final List<PathObject> finalParts = [];
-
-    for (int i = 0; i < rawParts.length; i++) {
-      final part = rawParts[i];
-      final transformedPath = part.path.transform(matrix.storage);
-      final transformedCmds =
-          part.commands?.map((c) => c.mapPoints(mapPt)).toList();
-      final String partId = rawParts.length == 1
-          ? 'shape_$timestamp'
-          : 'shape_${timestamp}_part_${i + 1}';
-
-      finalParts.add(
-        PathObject(
-          id: partId,
-          position: transformedPath.getBounds().topLeft,
-          path: transformedPath,
-          commands: transformedCmds,
-          paintConfig: PaintConfig(
-            color: _selectedColor,
-            paintingStyle: _paintingStyle,
-            strokeWidth: _strokeWidth,
-          ),
-        ),
-      );
-    }
-
-    if (finalParts.length > 1) {
-      controller.executeCommand(AddObjectsCommand(addedObjects: finalParts));
-
-      final int nowMicros = DateTime.now().microsecondsSinceEpoch;
-      final String mainGroupId = 'group_$nowMicros';
-
-      // Robust dual vertical cluster detection (e.g. Emblem on top, Wordmark text on bottom)
-      final sortedByCenterY = List<PathObject>.from(finalParts)
-        ..sort((a, b) => a.bounds.center.dy.compareTo(b.bounds.center.dy));
-
-      int bestSplit = -1;
-      double maxCentroidGap = 0.0;
-      for (int i = 0; i < sortedByCenterY.length - 1; i++) {
-        final double gap = sortedByCenterY[i + 1].bounds.center.dy -
-            sortedByCenterY[i].bounds.center.dy;
-        if (gap > maxCentroidGap) {
-          maxCentroidGap = gap;
-          bestSplit = i + 1;
+      if (rawParts.isEmpty) {
+        if (mounted) {
+          setState(() {
+            _isImporting = false;
+            _errorMessage = 'No valid vector geometry found to import.';
+          });
         }
+        return;
       }
 
-      final bool hasDistinctVerticalClusters = bestSplit > 0 &&
-          bestSplit < sortedByCenterY.length &&
-          maxCentroidGap >= math.max(8.0, nonNullBounds.height * 0.10);
+      // Calculate unified collective bounding box across all parts
+      Rect? collectiveBounds;
+      for (final p in rawParts) {
+        collectiveBounds = collectiveBounds == null
+            ? p.bounds
+            : collectiveBounds.expandToInclude(p.bounds);
+      }
+      if (collectiveBounds == null ||
+          collectiveBounds.width <= 0 ||
+          collectiveBounds.height <= 0) {
+        if (mounted) {
+          setState(() {
+            _isImporting = false;
+            _errorMessage = 'Imported shape has zero bounding area.';
+          });
+        }
+        return;
+      }
 
-      if (hasDistinctVerticalClusters) {
-        final topParts = sortedByCenterY.take(bestSplit).toList();
-        final bottomParts = sortedByCenterY.skip(bestSplit).toList();
-        final String iconSubgroupId = 'group_${nowMicros}_emblem';
-        final String textSubgroupId = 'group_${nowMicros}_wordmark';
-        final Set<String> topMemberIds = {for (final p in topParts) p.id};
-        final Set<String> bottomMemberIds = {for (final p in bottomParts) p.id};
+      final Rect nonNullBounds = collectiveBounds;
+      const Size targetSize = Size(160, 160);
+      final double scaleX = targetSize.width / nonNullBounds.width;
+      final double scaleY = targetSize.height / nonNullBounds.height;
+      final double scale = math.min(scaleX, scaleY);
+      final double tx = worldCenter.dx - (nonNullBounds.width * scale) / 2.0;
+      final double ty = worldCenter.dy - (nonNullBounds.height * scale) / 2.0;
 
-        // Create Emblem subgroup
-        controller.executeCommand(
-          GroupObjectsCommand(
-            groupId: iconSubgroupId,
-            memberIds: topMemberIds,
+      Offset mapPt(Offset o) => Offset(
+        (o.dx - nonNullBounds.left) * scale + tx,
+        (o.dy - nonNullBounds.top) * scale + ty,
+      );
+
+      final Matrix4 matrix = Matrix4.translationValues(tx, ty, 0.0)
+        ..multiply(Matrix4.diagonal3Values(scale, scale, 1.0))
+        ..multiply(Matrix4.translationValues(-nonNullBounds.left, -nonNullBounds.top, 0.0));
+
+      final int timestamp = DateTime.now().millisecondsSinceEpoch % 10000;
+      final List<PathObject> finalParts = [];
+
+      for (int i = 0; i < rawParts.length; i++) {
+        final part = rawParts[i];
+        final transformedPath = part.path.transform(matrix.storage);
+        final transformedCmds =
+            part.commands?.map((c) => c.mapPoints(mapPt)).toList();
+        final String partId = rawParts.length == 1
+            ? 'shape_$timestamp'
+            : 'shape_${timestamp}_part_${i + 1}';
+
+        finalParts.add(
+          PathObject(
+            id: partId,
+            position: transformedPath.getBounds().topLeft,
+            path: transformedPath,
+            commands: transformedCmds,
+            paintConfig: PaintConfig(
+              color: _selectedColor,
+              paintingStyle: _paintingStyle,
+              strokeWidth: _strokeWidth,
+            ),
           ),
         );
-        controller.renameGroup(iconSubgroupId, 'Emblem');
+      }
 
-        // Create Wordmark subgroup
-        controller.executeCommand(
-          GroupObjectsCommand(
-            groupId: textSubgroupId,
-            memberIds: bottomMemberIds,
-          ),
-        );
-        controller.renameGroup(textSubgroupId, 'Wordmark');
+      final String baseGroupName = _uploadedSvgFileName != null
+          ? _uploadedSvgFileName!.replaceAll('.svg', '')
+          : 'Imported Shape';
 
-        // Create Parent Group wrapping both subgroups
-        controller.executeCommand(
-          GroupObjectsCommand(
-            groupId: mainGroupId,
-            memberIds: {iconSubgroupId, textSubgroupId},
-          ),
-        );
-        controller.renameGroup(mainGroupId, 'Tesla');
+      if (finalParts.length > 1) {
+        controller.executeCommand(AddObjectsCommand(addedObjects: finalParts));
+
+        final int nowMicros = DateTime.now().microsecondsSinceEpoch;
+        final String mainGroupId = 'group_$nowMicros';
+
+        // Robust dual vertical cluster detection (e.g. Emblem on top, Wordmark text on bottom)
+        final sortedByCenterY = List<PathObject>.from(finalParts)
+          ..sort((a, b) => a.bounds.center.dy.compareTo(b.bounds.center.dy));
+
+        int bestSplit = -1;
+        double maxCentroidGap = 0.0;
+        for (int i = 0; i < sortedByCenterY.length - 1; i++) {
+          final double gap = sortedByCenterY[i + 1].bounds.center.dy -
+              sortedByCenterY[i].bounds.center.dy;
+          if (gap > maxCentroidGap) {
+            maxCentroidGap = gap;
+            bestSplit = i + 1;
+          }
+        }
+
+        final bool hasDistinctVerticalClusters = bestSplit > 0 &&
+            bestSplit < sortedByCenterY.length &&
+            maxCentroidGap >= math.max(8.0, nonNullBounds.height * 0.10);
+
+        if (hasDistinctVerticalClusters) {
+          final topParts = sortedByCenterY.take(bestSplit).toList();
+          final bottomParts = sortedByCenterY.skip(bestSplit).toList();
+          final String iconSubgroupId = 'group_${nowMicros}_emblem';
+          final String textSubgroupId = 'group_${nowMicros}_wordmark';
+          final Set<String> topMemberIds = {for (final p in topParts) p.id};
+          final Set<String> bottomMemberIds = {for (final p in bottomParts) p.id};
+
+          // Create Emblem subgroup
+          controller.executeCommand(
+            GroupObjectsCommand(
+              groupId: iconSubgroupId,
+              memberIds: topMemberIds,
+            ),
+          );
+          controller.renameGroup(iconSubgroupId, 'Emblem');
+
+          // Create Wordmark subgroup
+          controller.executeCommand(
+            GroupObjectsCommand(
+              groupId: textSubgroupId,
+              memberIds: bottomMemberIds,
+            ),
+          );
+          controller.renameGroup(textSubgroupId, 'Wordmark');
+
+          // Create Parent Group wrapping both subgroups
+          controller.executeCommand(
+            GroupObjectsCommand(
+              groupId: mainGroupId,
+              memberIds: {iconSubgroupId, textSubgroupId},
+            ),
+          );
+          controller.renameGroup(mainGroupId, baseGroupName);
+        } else {
+          final Set<String> memberIds = {for (final p in finalParts) p.id};
+          controller.executeCommand(
+            GroupObjectsCommand(groupId: mainGroupId, memberIds: memberIds),
+          );
+          controller.renameGroup(mainGroupId, baseGroupName);
+        }
+
+        controller.setSelectedIds({for (final p in finalParts) p.id});
       } else {
-        final Set<String> memberIds = {for (final p in finalParts) p.id};
-        controller.executeCommand(
-          GroupObjectsCommand(groupId: mainGroupId, memberIds: memberIds),
-        );
+        controller.executeCommand(AddObjectCommand(object: finalParts.first));
+        controller.setSelectedIds({finalParts.first.id});
       }
 
-      controller.setSelectedIds({for (final p in finalParts) p.id});
-    } else {
-      controller.executeCommand(AddObjectCommand(object: finalParts.first));
-      controller.setSelectedIds({finalParts.first.id});
+      if (mounted) {
+        Navigator.of(context).pop();
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _isImporting = false;
+          _errorMessage = 'Failed to import vector shape: $e';
+        });
+      }
     }
-
-    Navigator.of(context).pop();
   }
 
   @override
@@ -311,168 +435,267 @@ class _ImportShapeDialogState extends ConsumerState<ImportShapeDialog>
         width: dialogWidth,
         height: dialogHeight,
         padding: EdgeInsets.all(isNarrow ? 16 : 20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+        child: Stack(
           children: [
-            // Header
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Expanded(
-                  child: Row(
-                    children: [
-                      Icon(
-                        Icons.auto_awesome_rounded,
-                        color: Color(0xFFB9FF66),
-                        size: 22,
-                      ),
-                      SizedBox(width: 10),
-                      Flexible(
-                        child: Text(
-                          'Import Vector Shape',
-                          style: TextStyle(
-                            fontSize: 18,
-                            fontWeight: FontWeight.w700,
-                            letterSpacing: -0.3,
-                          ),
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                IconButton(
-                  icon: const Icon(Icons.close_rounded, size: 20),
-                  onPressed: () => Navigator.of(context).pop(),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-
-            if (isNarrow) ...[
-              // Live Shape Preview & Paint Options (Compact Card on Mobile)
-              _buildPreviewAndOptions(isDark, borderColor, isCompact: true),
-              const SizedBox(height: 12),
-
-              // Tabs
-              TabBar(
-                controller: _tabController,
-                dividerColor: Colors.transparent,
-                dividerHeight: 0,
-                indicatorColor: const Color(0xFFB9FF66),
-                labelColor: const Color(0xFFB9FF66),
-                unselectedLabelColor: Colors.grey,
-                tabs: const [
-                  Tab(
-                    icon: Icon(Icons.category_rounded, size: 16),
-                    text: 'Preset Library',
-                  ),
-                  Tab(
-                    icon: Icon(Icons.file_upload_outlined, size: 16),
-                    text: 'Custom SVG / Path',
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-
-              // Tab View Body (Takes remaining space and scrolls smoothly)
-              Expanded(
-                child: TabBarView(
-                  controller: _tabController,
+                // Header
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    _buildPresetGrid(isDark, borderColor),
-                    _buildSvgInput(isDark, borderColor),
-                  ],
-                ),
-              ),
-            ] else ...[
-              // Tabs (Desktop)
-              TabBar(
-                controller: _tabController,
-                dividerColor: Colors.transparent,
-                dividerHeight: 0,
-                indicatorColor: const Color(0xFFB9FF66),
-                labelColor: const Color(0xFFB9FF66),
-                unselectedLabelColor: Colors.grey,
-                tabs: const [
-                  Tab(
-                    icon: Icon(Icons.category_rounded, size: 16),
-                    text: 'Preset Library',
-                  ),
-                  Tab(
-                    icon: Icon(Icons.file_upload_outlined, size: 16),
-                    text: 'Custom SVG / Path',
-                  ),
-                ],
-              ),
-              const SizedBox(height: 16),
-
-              // Tab View Body & Preview (Side-by-side desktop)
-              Expanded(
-                child: Row(
-                  children: [
-                    // Left: Selection / Input area
-                    Expanded(
-                      flex: 6,
-                      child: TabBarView(
-                        controller: _tabController,
+                    const Expanded(
+                      child: Row(
                         children: [
-                          _buildPresetGrid(isDark, borderColor),
-                          _buildSvgInput(isDark, borderColor),
+                          Icon(
+                            Icons.auto_awesome_rounded,
+                            color: Color(0xFFB9FF66),
+                            size: 22,
+                          ),
+                          SizedBox(width: 10),
+                          Flexible(
+                            child: Text(
+                              'Import Vector Shape',
+                              style: TextStyle(
+                                fontSize: 18,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: -0.3,
+                              ),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
                         ],
                       ),
                     ),
-                    const SizedBox(width: 16),
+                    IconButton(
+                      icon: const Icon(Icons.close_rounded, size: 20),
+                      onPressed: _isImporting ? null : () => Navigator.of(context).pop(),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
 
-                    // Right: Live Shape Preview & Paint Options
-                    Expanded(
-                      flex: 5,
-                      child: _buildPreviewAndOptions(
-                        isDark,
-                        borderColor,
-                        isCompact: false,
+                if (isNarrow) ...[
+                  // Live Shape Preview & Paint Options (Compact Card on Mobile)
+                  _buildPreviewAndOptions(isDark, borderColor, isCompact: true),
+                  const SizedBox(height: 12),
+
+                  // Tabs
+                  TabBar(
+                    controller: _tabController,
+                    dividerColor: Colors.transparent,
+                    dividerHeight: 0,
+                    indicatorColor: const Color(0xFFB9FF66),
+                    labelColor: const Color(0xFFB9FF66),
+                    unselectedLabelColor: Colors.grey,
+                    tabs: const [
+                      Tab(
+                        icon: Icon(Icons.category_rounded, size: 16),
+                        text: 'Preset Library',
+                      ),
+                      Tab(
+                        icon: Icon(Icons.file_upload_outlined, size: 16),
+                        text: 'Custom SVG / Path',
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+
+                  // Tab View Body (Takes remaining space and scrolls smoothly)
+                  Expanded(
+                    child: TabBarView(
+                      controller: _tabController,
+                      children: [
+                        _buildPresetGrid(isDark, borderColor),
+                        _buildSvgInput(isDark, borderColor),
+                      ],
+                    ),
+                  ),
+                ] else ...[
+                  // Tabs (Desktop)
+                  TabBar(
+                    controller: _tabController,
+                    dividerColor: Colors.transparent,
+                    dividerHeight: 0,
+                    indicatorColor: const Color(0xFFB9FF66),
+                    labelColor: const Color(0xFFB9FF66),
+                    unselectedLabelColor: Colors.grey,
+                    tabs: const [
+                      Tab(
+                        icon: Icon(Icons.category_rounded, size: 16),
+                        text: 'Preset Library',
+                      ),
+                      Tab(
+                        icon: Icon(Icons.file_upload_outlined, size: 16),
+                        text: 'Custom SVG / Path',
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 16),
+
+                  // Tab View Body & Preview (Side-by-side desktop)
+                  Expanded(
+                    child: Row(
+                      children: [
+                        // Left: Selection / Input area
+                        Expanded(
+                          flex: 6,
+                          child: TabBarView(
+                            controller: _tabController,
+                            children: [
+                              _buildPresetGrid(isDark, borderColor),
+                              _buildSvgInput(isDark, borderColor),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 16),
+
+                        // Right: Live Shape Preview & Paint Options
+                        Expanded(
+                          flex: 5,
+                          child: _buildPreviewAndOptions(
+                            isDark,
+                            borderColor,
+                            isCompact: false,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+                if (_errorMessage != null) ...[
+                  const SizedBox(height: 10),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFEF4444).withValues(alpha: 0.1),
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(
+                        color: const Color(0xFFEF4444).withValues(alpha: 0.35),
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(
+                          Icons.error_outline_rounded,
+                          size: 16,
+                          color: Color(0xFFEF4444),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            _errorMessage!,
+                            style: const TextStyle(
+                              fontSize: 11,
+                              color: Color(0xFFFCA5A5),
+                            ),
+                          ),
+                        ),
+                        InkWell(
+                          onTap: () => setState(() => _errorMessage = null),
+                          borderRadius: BorderRadius.circular(10),
+                          child: const Padding(
+                            padding: EdgeInsets.all(2),
+                            child: Icon(
+                              Icons.close_rounded,
+                              size: 14,
+                              color: Colors.white54,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 16),
+
+                // Footer Actions
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    TextButton(
+                      onPressed: _isImporting ? null : () => Navigator.of(context).pop(),
+                      child: const Text('Cancel'),
+                    ),
+                    const SizedBox(width: 12),
+                    Flexible(
+                      child: ElevatedButton.icon(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: const Color(0xFFB9FF66),
+                          foregroundColor: const Color(0xFF0B0C0F),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 18,
+                            vertical: 12,
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                        ),
+                        icon: _isImporting
+                            ? const SizedBox(
+                                width: 16,
+                                height: 16,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  valueColor:
+                                      AlwaysStoppedAnimation<Color>(Color(0xFF0B0C0F)),
+                                ),
+                              )
+                            : const Icon(Icons.add_rounded, size: 18),
+                        label: Text(
+                          _isImporting ? 'Importing Shape…' : 'Insert into Canvas',
+                          style: const TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                        onPressed: (_currentPreviewPath == null || _isImporting)
+                            ? null
+                            : _importToCanvas,
                       ),
                     ),
                   ],
                 ),
-              ),
-            ],
-            const SizedBox(height: 16),
-
-            // Footer Actions
-            Row(
-              mainAxisAlignment: MainAxisAlignment.end,
-              children: [
-                TextButton(
-                  onPressed: () => Navigator.of(context).pop(),
-                  child: const Text('Cancel'),
-                ),
-                const SizedBox(width: 12),
-                Flexible(
-                  child: ElevatedButton.icon(
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFFB9FF66),
-                      foregroundColor: const Color(0xFF0B0C0F),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 18,
-                        vertical: 12,
-                      ),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                    ),
-                    icon: const Icon(Icons.add_rounded, size: 18),
-                    label: const Text(
-                      'Insert into Canvas',
-                      style: TextStyle(fontWeight: FontWeight.w700),
-                    ),
-                    onPressed: _currentPreviewPath == null
-                        ? null
-                        : _importToCanvas,
-                  ),
-                ),
               ],
             ),
+            if (_isImporting)
+              Positioned.fill(
+                child: Container(
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: 0.65),
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  child: Center(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const SizedBox(
+                          width: 38,
+                          height: 38,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 3,
+                            valueColor: AlwaysStoppedAnimation(Color(0xFFB9FF66)),
+                          ),
+                        ),
+                        const SizedBox(height: 16),
+                        const Text(
+                          'Importing Vector Shape…',
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w700,
+                            color: Colors.white,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          'Structuring subpaths and layer groups',
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: Colors.white.withValues(alpha: 0.7),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
           ],
         ),
       ),
@@ -559,10 +782,21 @@ class _ImportShapeDialogState extends ConsumerState<ImportShapeDialog>
             ),
             const SizedBox(width: 8),
             OutlinedButton.icon(
-              onPressed: _pickSvgFile,
-              icon: const Icon(Icons.file_upload_outlined, size: 14),
+              onPressed: (_isPickingSvg || _isImporting) ? null : _pickSvgFile,
+              icon: _isPickingSvg
+                  ? const SizedBox(
+                      width: 12,
+                      height: 12,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 1.5,
+                        valueColor: AlwaysStoppedAnimation(Color(0xFFB9FF66)),
+                      ),
+                    )
+                  : const Icon(Icons.file_upload_outlined, size: 14),
               label: Text(
-                _uploadedSvgFileName != null ? 'Re-upload' : 'Upload SVG',
+                _isPickingSvg
+                    ? 'Reading file…'
+                    : (_uploadedSvgFileName != null ? 'Re-upload' : 'Upload SVG'),
                 style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
               ),
               style: OutlinedButton.styleFrom(
@@ -606,7 +840,7 @@ class _ImportShapeDialogState extends ConsumerState<ImportShapeDialog>
             expands: true,
             style: const TextStyle(fontFamily: 'monospace', fontSize: 11),
             decoration: InputDecoration(
-              hintText: 'Paste SVG code or click "Upload .SVG File" above\ne.g. <svg>...</svg> or M 10 80 Q 52.5 10, 95 80 T 180 80 Z',
+              hintText: 'Paste SVG code or click "Upload SVG" above\ne.g. <svg>...</svg> or M 10 80 Q 52.5 10, 95 80 T 180 80 Z',
               filled: true,
               fillColor: isDark ? const Color(0xFF0C0E12) : Colors.white,
               border: OutlineInputBorder(
@@ -614,7 +848,7 @@ class _ImportShapeDialogState extends ConsumerState<ImportShapeDialog>
                 borderSide: BorderSide(color: borderColor),
               ),
             ),
-            onChanged: (_) => _updatePreview(),
+            onChanged: _onSvgTextChanged,
           ),
         ),
         const SizedBox(height: 8),
@@ -665,13 +899,36 @@ class _ImportShapeDialogState extends ConsumerState<ImportShapeDialog>
               width: 88,
               height: 88,
               child: ClipRect(
-                child: CustomPaint(
-                  painter: _ShapePreviewPainter(
-                    path: _currentPreviewPath,
-                    color: _selectedColor,
-                    style: _paintingStyle,
-                    strokeWidth: _strokeWidth,
-                  ),
+                child: Stack(
+                  children: [
+                    Positioned.fill(
+                      child: CustomPaint(
+                        painter: _ShapePreviewPainter(
+                          path: _currentPreviewPath,
+                          color: _selectedColor,
+                          style: _paintingStyle,
+                          strokeWidth: _strokeWidth,
+                        ),
+                      ),
+                    ),
+                    if (_isParsingPreview)
+                      Positioned.fill(
+                        child: Container(
+                          color: Colors.black.withValues(alpha: 0.35),
+                          child: const Center(
+                            child: SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 1.5,
+                                valueColor:
+                                    AlwaysStoppedAnimation(Color(0xFFB9FF66)),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
                 ),
               ),
             ),
@@ -788,13 +1045,49 @@ class _ImportShapeDialogState extends ConsumerState<ImportShapeDialog>
               border: Border.all(color: borderColor),
             ),
             child: ClipRect(
-              child: CustomPaint(
-                painter: _ShapePreviewPainter(
-                  path: _currentPreviewPath,
-                  color: _selectedColor,
-                  style: _paintingStyle,
-                  strokeWidth: _strokeWidth,
-                ),
+              child: Stack(
+                children: [
+                  Positioned.fill(
+                    child: CustomPaint(
+                      painter: _ShapePreviewPainter(
+                        path: _currentPreviewPath,
+                        color: _selectedColor,
+                        style: _paintingStyle,
+                        strokeWidth: _strokeWidth,
+                      ),
+                    ),
+                  ),
+                  if (_isParsingPreview)
+                    Positioned.fill(
+                      child: Container(
+                        color: Colors.black.withValues(alpha: 0.35),
+                        child: const Center(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              SizedBox(
+                                width: 22,
+                                height: 22,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  valueColor:
+                                      AlwaysStoppedAnimation(Color(0xFFB9FF66)),
+                                ),
+                              ),
+                              SizedBox(height: 8),
+                              Text(
+                                'Rendering preview…',
+                                style: TextStyle(
+                                  fontSize: 10.5,
+                                  color: Colors.white70,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
               ),
             ),
           ),
