@@ -126,13 +126,13 @@ class _LayersPanelState extends ConsumerState<LayersPanel> {
                     onToggleGroupLock: controller.toggleGroupLock,
                     onUngroup: controller.ungroupSelected,
                     onRenameGroup: controller.renameGroup,
-                    onMoveToGroup: (objectId, targetGroupId) {
-                      controller.moveObjectToGroup(objectId, targetGroupId);
+                    onMoveToGroup: (draggedId, targetGroupId) {
+                      controller.moveEntityToGroup(draggedId, targetGroupId);
                       setState(() {
                         _collapsedGroupIds.remove(targetGroupId);
                       });
                     },
-                    onRemoveFromGroup: controller.removeObjectFromGroup,
+                    onRemoveFromGroup: controller.removeEntityFromGroup,
                     onReorderLayer: (draggedId, targetId, placeAbove) {
                       controller.reorderLayer(
                         draggedId: draggedId,
@@ -387,6 +387,99 @@ class _LayerHierarchyTree extends StatelessWidget {
     required this.onReorderLayer,
   });
 
+  void _renderGroup(
+    String groupId,
+    int depth,
+    List<Widget> items,
+    List<CanvasObject> reversedObjects,
+    Map<String, int> groupNumberMap,
+    Set<String> renderedGroupIds,
+  ) {
+    if (renderedGroupIds.contains(groupId)) return;
+    renderedGroupIds.add(groupId);
+
+    final Set<String> groupDirectMembers = scene.groups[groupId] ?? const {};
+    final Set<String> leafIds = scene.resolveLeafObjectIds(groupId);
+
+    final bool isGroupSelected =
+        leafIds.isNotEmpty && leafIds.every(scene.selectedIds.contains);
+    final bool isGroupPartiallySelected =
+        !isGroupSelected && leafIds.any(scene.selectedIds.contains);
+    final bool isGroupCollapsed = collapsedGroupIds.contains(groupId);
+    final bool isGroupHidden =
+        leafIds.isNotEmpty && leafIds.every(scene.hiddenIds.contains);
+    final bool isGroupLocked =
+        leafIds.isNotEmpty && leafIds.every(scene.lockedIds.contains);
+
+    items.add(
+      GroupHeaderRow(
+        key: ValueKey(groupId),
+        groupId: groupId,
+        groupName: scene.getGroupName(
+          groupId,
+          groupNumberMap[groupId] ?? 1,
+        ),
+        memberCount: leafIds.length,
+        depth: depth,
+        isSelected: isGroupSelected,
+        isPartiallySelected: isGroupPartiallySelected,
+        isCollapsed: isGroupCollapsed,
+        isHidden: isGroupHidden,
+        isLocked: isGroupLocked,
+        onToggleCollapse: () => onToggleGroupExpansion(groupId),
+        onSelect: () => onSelectGroup(groupId),
+        onToggleVisibility: () => onToggleGroupVisibility(groupId),
+        onToggleLock: () => onToggleGroupLock(groupId),
+        onUngroup: onUngroup,
+        onRename: (newName) => onRenameGroup(groupId, newName),
+        onAcceptDrop: (draggedId) => onMoveToGroup(draggedId, groupId),
+      ),
+    );
+
+    if (!isGroupCollapsed) {
+      // 1. Render child subgroups first
+      for (final memberId in groupDirectMembers) {
+        if (scene.groups.containsKey(memberId)) {
+          _renderGroup(
+            memberId,
+            depth + 1,
+            items,
+            reversedObjects,
+            groupNumberMap,
+            renderedGroupIds,
+          );
+        }
+      }
+
+      // 2. Render direct member objects
+      final List<CanvasObject> directObjects = reversedObjects
+          .where((o) =>
+              groupDirectMembers.contains(o.id) &&
+              !scene.groups.containsKey(o.id))
+          .toList();
+
+      for (final member in directObjects) {
+        items.add(
+          LayerItemRow(
+            key: ValueKey(member.id),
+            object: member,
+            isIndented: true,
+            depth: depth + 1,
+            isSelected: scene.selectedIds.contains(member.id),
+            isHidden: scene.hiddenIds.contains(member.id),
+            isLocked: scene.lockedIds.contains(member.id),
+            onSelect: (additive) =>
+                onSelectLayer(member.id, additive: additive),
+            onToggleVisibility: () => onToggleVisibility(member.id),
+            onToggleLock: () => onToggleLock(member.id),
+            onReorder: (draggedId, placeAbove) =>
+                onReorderLayer(draggedId, member.id, placeAbove),
+          ),
+        );
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     // Reverse z-order: highest z-index object rendered at the top of the list
@@ -401,73 +494,17 @@ class _LayerHierarchyTree extends StatelessWidget {
     }
 
     for (final object in reversedObjects) {
-      final String? groupId = scene.getGroupIdForObject(object.id);
-
-      if (groupId != null) {
-        if (!renderedGroupIds.contains(groupId)) {
-          renderedGroupIds.add(groupId);
-          final Set<String> groupMembers = scene.groups[groupId] ?? const {};
-          final List<CanvasObject> memberObjects = reversedObjects
-              .where((o) => groupMembers.contains(o.id))
-              .toList();
-
-          final bool isGroupSelected =
-              groupMembers.isNotEmpty &&
-              groupMembers.every(scene.selectedIds.contains);
-          final bool isGroupPartiallySelected =
-              !isGroupSelected && groupMembers.any(scene.selectedIds.contains);
-          final bool isGroupCollapsed = collapsedGroupIds.contains(groupId);
-          final bool isGroupHidden = groupMembers.every(
-            scene.hiddenIds.contains,
+      if (scene.isGrouped(object.id)) {
+        final String rootGroupId = scene.getRootGroupId(object.id);
+        if (!renderedGroupIds.contains(rootGroupId)) {
+          _renderGroup(
+            rootGroupId,
+            0,
+            items,
+            reversedObjects,
+            groupNumberMap,
+            renderedGroupIds,
           );
-          final bool isGroupLocked = groupMembers.every(
-            scene.lockedIds.contains,
-          );
-
-          items.add(
-            GroupHeaderRow(
-              key: ValueKey(groupId),
-              groupId: groupId,
-              groupName: scene.getGroupName(
-                groupId,
-                groupNumberMap[groupId] ?? 1,
-              ),
-              memberCount: groupMembers.length,
-              isSelected: isGroupSelected,
-              isPartiallySelected: isGroupPartiallySelected,
-              isCollapsed: isGroupCollapsed,
-              isHidden: isGroupHidden,
-              isLocked: isGroupLocked,
-              onToggleCollapse: () => onToggleGroupExpansion(groupId),
-              onSelect: () => onSelectGroup(groupId),
-              onToggleVisibility: () => onToggleGroupVisibility(groupId),
-              onToggleLock: () => onToggleGroupLock(groupId),
-              onUngroup: onUngroup,
-              onRename: (newName) => onRenameGroup(groupId, newName),
-              onAcceptDrop: (draggedId) => onMoveToGroup(draggedId, groupId),
-            ),
-          );
-
-          if (!isGroupCollapsed) {
-            for (final member in memberObjects) {
-              items.add(
-                LayerItemRow(
-                  key: ValueKey(member.id),
-                  object: member,
-                  isIndented: true,
-                  isSelected: scene.selectedIds.contains(member.id),
-                  isHidden: scene.hiddenIds.contains(member.id),
-                  isLocked: scene.lockedIds.contains(member.id),
-                  onSelect: (additive) =>
-                      onSelectLayer(member.id, additive: additive),
-                  onToggleVisibility: () => onToggleVisibility(member.id),
-                  onToggleLock: () => onToggleLock(member.id),
-                  onReorder: (draggedId, placeAbove) =>
-                      onReorderLayer(draggedId, member.id, placeAbove),
-                ),
-              );
-            }
-          }
         }
       } else {
         // Ungrouped layer item
@@ -476,6 +513,7 @@ class _LayerHierarchyTree extends StatelessWidget {
             key: ValueKey(object.id),
             object: object,
             isIndented: false,
+            depth: 0,
             isSelected: scene.selectedIds.contains(object.id),
             isHidden: scene.hiddenIds.contains(object.id),
             isLocked: scene.lockedIds.contains(object.id),
@@ -495,7 +533,12 @@ class _LayerHierarchyTree extends StatelessWidget {
       DragTarget<String>(
         onWillAcceptWithDetails: (details) {
           final id = details.data;
-          return scene.isGrouped(id);
+          final cleanId = id.startsWith('group:') ? id.substring(6) : id;
+          if (cleanId.isEmpty) return false;
+          if (scene.groups.containsKey(cleanId)) {
+            return scene.isSubgroup(cleanId);
+          }
+          return scene.isGrouped(cleanId);
         },
         onAcceptWithDetails: (details) {
           onRemoveFromGroup(details.data);

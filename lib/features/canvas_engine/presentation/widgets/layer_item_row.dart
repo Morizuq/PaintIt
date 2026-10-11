@@ -15,6 +15,7 @@ import 'package:paintit/features/canvas_engine/domain/models/primitives/rectangl
 class LayerItemRow extends StatelessWidget {
   final CanvasObject object;
   final bool isIndented;
+  final int depth;
   final bool isSelected;
   final bool isHidden;
   final bool isLocked;
@@ -26,7 +27,8 @@ class LayerItemRow extends StatelessWidget {
   const LayerItemRow({
     super.key,
     required this.object,
-    required this.isIndented,
+    this.isIndented = false,
+    int? depth,
     required this.isSelected,
     required this.isHidden,
     required this.isLocked,
@@ -34,7 +36,7 @@ class LayerItemRow extends StatelessWidget {
     required this.onToggleVisibility,
     required this.onToggleLock,
     this.onReorder,
-  });
+  }) : depth = depth ?? (isIndented ? 1 : 0);
 
   String _resolveTitle(CanvasObject obj) {
     if (obj is RectangleObject) return 'Rectangle';
@@ -84,11 +86,16 @@ class LayerItemRow extends StatelessWidget {
       final Color activeFill = isSelected
           ? (isDark ? const Color(0x1CB9FF66) : const Color(0x1470E000))
           : (isDropHovered
-              ? (isDark ? const Color(0x15FFFFFF) : const Color(0x0C000000))
-              : Colors.transparent);
+                ? (isDark ? const Color(0x15FFFFFF) : const Color(0x0C000000))
+                : Colors.transparent);
 
       return Container(
-        margin: EdgeInsets.fromLTRB(isIndented ? 22 : 6, 1, 6, 1),
+        margin: EdgeInsets.fromLTRB(
+          depth > 0 ? (8.0 + depth * 14.0) : 6.0,
+          1,
+          6,
+          1,
+        ),
         decoration: BoxDecoration(
           color: activeFill,
           borderRadius: BorderRadius.circular(6),
@@ -97,10 +104,10 @@ class LayerItemRow extends StatelessWidget {
                   bottom: BorderSide(color: Color(0xFFB9FF66), width: 2),
                 )
               : (isSelected
-                  ? const Border(
-                      left: BorderSide(color: Color(0xFFB9FF66), width: 3),
-                    )
-                  : null),
+                    ? const Border(
+                        left: BorderSide(color: Color(0xFFB9FF66), width: 3),
+                      )
+                    : null),
         ),
         child: Material(
           color: Colors.transparent,
@@ -131,95 +138,99 @@ class LayerItemRow extends StatelessWidget {
                       ),
                     ),
                   ),
-                const SizedBox(width: 3),
+                  const SizedBox(width: 3),
 
-                // Shape type icon
-                Icon(
-                  _resolveIcon(object),
-                  size: 14,
-                  color: isHidden ? Colors.grey : null,
-                ),
-                const SizedBox(width: 6),
-
-                // Color Preview Dot
-                Container(
-                  width: 8,
-                  height: 8,
-                  decoration: BoxDecoration(
-                    color: previewColor,
-                    shape: BoxShape.circle,
-                    border: Border.all(color: const Color(0x40808080)),
+                  // Shape type icon
+                  Icon(
+                    _resolveIcon(object),
+                    size: 14,
+                    color: isHidden ? Colors.grey : null,
                   ),
-                ),
-                const SizedBox(width: 6),
+                  const SizedBox(width: 6),
 
-                // Layer Label
-                Expanded(
-                  child: Text(
-                    _resolveTitle(object),
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: isSelected ? FontWeight.w600 : FontWeight.w400,
-                      color: isHidden ? Colors.grey : null,
-                      decoration: isHidden ? TextDecoration.lineThrough : null,
+                  // Color Preview Dot
+                  Container(
+                    width: 8,
+                    height: 8,
+                    decoration: BoxDecoration(
+                      color: previewColor,
+                      shape: BoxShape.circle,
+                      border: Border.all(color: const Color(0x40808080)),
                     ),
                   ),
-                ),
+                  const SizedBox(width: 6),
 
-                // Drag indicator affordance (subtle handle)
-                const Icon(
-                  Icons.drag_indicator_rounded,
-                  size: 13,
-                  color: Color(0x30808080),
-                ),
-                const SizedBox(width: 4),
-
-                // Visibility Toggle
-                Tooltip(
-                  message: isHidden ? 'Show Layer' : 'Hide Layer',
-                  child: GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: onToggleVisibility,
-                    child: Padding(
-                      padding: const EdgeInsets.all(2),
-                      child: Icon(
-                        isHidden
-                            ? Icons.visibility_off_outlined
-                            : Icons.visibility_outlined,
-                        size: 13,
+                  // Layer Label
+                  Expanded(
+                    child: Text(
+                      _resolveTitle(object),
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: isSelected
+                            ? FontWeight.w600
+                            : FontWeight.w400,
                         color: isHidden ? Colors.grey : null,
+                        decoration: isHidden
+                            ? TextDecoration.lineThrough
+                            : null,
                       ),
                     ),
                   ),
-                ),
-                const SizedBox(width: 4),
 
-                // Lock Toggle
-                Tooltip(
-                  message: isLocked ? 'Unlock Layer' : 'Lock Layer',
-                  child: GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: onToggleLock,
-                    child: Padding(
-                      padding: const EdgeInsets.all(2),
-                      child: Icon(
-                        isLocked
-                            ? Icons.lock_outline_rounded
-                            : Icons.lock_open_rounded,
-                        size: 13,
-                        color: isLocked ? Colors.amberAccent : null,
+                  // Drag indicator affordance (subtle handle)
+                  const Icon(
+                    Icons.drag_indicator_rounded,
+                    size: 13,
+                    color: Color(0x30808080),
+                  ),
+                  const SizedBox(width: 4),
+
+                  // Visibility Toggle
+                  Tooltip(
+                    message: isHidden ? 'Show Layer' : 'Hide Layer',
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: onToggleVisibility,
+                      child: Padding(
+                        padding: const EdgeInsets.all(2),
+                        child: Icon(
+                          isHidden
+                              ? Icons.visibility_off_outlined
+                              : Icons.visibility_outlined,
+                          size: 13,
+                          color: isHidden ? Colors.grey : null,
+                        ),
                       ),
                     ),
                   ),
-                ),
-              ],
+                  const SizedBox(width: 4),
+
+                  // Lock Toggle
+                  Tooltip(
+                    message: isLocked ? 'Unlock Layer' : 'Lock Layer',
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: onToggleLock,
+                      child: Padding(
+                        padding: const EdgeInsets.all(2),
+                        child: Icon(
+                          isLocked
+                              ? Icons.lock_outline_rounded
+                              : Icons.lock_open_rounded,
+                          size: 13,
+                          color: isLocked ? Colors.amberAccent : null,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
-      ),
-    );
-  }
+      );
+    }
 
     // Draggable feedback pill
     final feedbackWidget = Material(
@@ -265,10 +276,7 @@ class LayerItemRow extends StatelessWidget {
       data: object.id,
       dragAnchorStrategy: pointerDragAnchorStrategy,
       feedback: feedbackWidget,
-      childWhenDragging: Opacity(
-        opacity: 0.3,
-        child: rowContent(false),
-      ),
+      childWhenDragging: Opacity(opacity: 0.3, child: rowContent(false)),
       child: DragTarget<String>(
         onWillAcceptWithDetails: (details) => details.data != object.id,
         onAcceptWithDetails: (details) {

@@ -42,7 +42,8 @@ class OverlayPainter extends CustomPainter {
     canvas.scale(scene.viewport.zoomScale);
 
     // 1. Render transient draft previews during creation/drag gestures
-    final List<CanvasObject> activeDrafts = draftObjects ??
+    final List<CanvasObject> activeDrafts =
+        draftObjects ??
         (draftObject != null ? [draftObject!] : const <CanvasObject>[]);
     for (final draft in activeDrafts) {
       draft.render(canvas, draft.paintConfig);
@@ -71,8 +72,11 @@ class OverlayPainter extends CustomPainter {
     // 3. Vector Edit Mode (dedicated node editing tool active)
     if (activeTool is PathEditTool) {
       final pathTool = activeTool as PathEditTool;
-      final CanvasObject? targetObj = draftMap[pathTool.targetObjectId] ??
-          scene.objects.firstWhereOrNull((o) => o.id == pathTool.targetObjectId);
+      final CanvasObject? targetObj =
+          draftMap[pathTool.targetObjectId] ??
+          scene.objects.firstWhereOrNull(
+            (o) => o.id == pathTool.targetObjectId,
+          );
 
       if (targetObj is PathObject) {
         _paintVectorEditMode(canvas, targetObj, pathTool.activeNode);
@@ -126,21 +130,30 @@ class OverlayPainter extends CustomPainter {
             collectiveBounds.bottomRight,
           ];
 
+          final double effectiveGroupHandleRadius = math.min(
+            handleRadius,
+            math.min(collectiveBounds.width, collectiveBounds.height) * 0.35,
+          );
+
           for (final corner in groupCorners) {
-            canvas.drawCircle(corner, handleRadius, handleFill);
-            canvas.drawCircle(corner, handleRadius, handleStroke);
+            canvas.drawCircle(corner, effectiveGroupHandleRadius, handleFill);
+            canvas.drawCircle(corner, effectiveGroupHandleRadius, handleStroke);
           }
 
           // Top rotation handle stalk & knob on the unified group bounding box
           final double stalkLength = 22.0 / scene.viewport.zoomScale;
-          final Offset stalkStart =
-              Offset(collectiveBounds.center.dx, collectiveBounds.top);
-          final Offset rotateKnob =
-              Offset(collectiveBounds.center.dx, collectiveBounds.top - stalkLength);
+          final Offset stalkStart = Offset(
+            collectiveBounds.center.dx,
+            collectiveBounds.top,
+          );
+          final Offset rotateKnob = Offset(
+            collectiveBounds.center.dx,
+            collectiveBounds.top - stalkLength,
+          );
 
           canvas.drawLine(stalkStart, rotateKnob, boxPaint);
-          canvas.drawCircle(rotateKnob, handleRadius, handleFill);
-          canvas.drawCircle(rotateKnob, handleRadius, handleStroke);
+          canvas.drawCircle(rotateKnob, effectiveGroupHandleRadius, handleFill);
+          canvas.drawCircle(rotateKnob, effectiveGroupHandleRadius, handleStroke);
         }
       } else {
         // Single-selection mode:
@@ -160,28 +173,41 @@ class OverlayPainter extends CustomPainter {
               bounds.bottomRight,
             ];
 
+            final double screenMinDim =
+                math.min(bounds.width, bounds.height) *
+                    scene.viewport.zoomScale;
+            final double effectiveHandleRadius = math.min(
+              handleRadius,
+              math.min(bounds.width, bounds.height) * 0.35,
+            );
+
             for (final corner in corners) {
-              canvas.drawCircle(corner, handleRadius, handleFill);
-              canvas.drawCircle(corner, handleRadius, handleStroke);
+              canvas.drawCircle(corner, effectiveHandleRadius, handleFill);
+              canvas.drawCircle(corner, effectiveHandleRadius, handleStroke);
             }
 
             // Draw top rotation handle stalk & knob
             final double stalkLength = 22.0 / scene.viewport.zoomScale;
             final Offset stalkStart = Offset(bounds.center.dx, bounds.top);
-            final Offset rotateKnob =
-                Offset(bounds.center.dx, bounds.top - stalkLength);
+            final Offset rotateKnob = Offset(
+              bounds.center.dx,
+              bounds.top - stalkLength,
+            );
 
             canvas.drawLine(stalkStart, rotateKnob, boxPaint);
-            canvas.drawCircle(rotateKnob, handleRadius, handleFill);
-            canvas.drawCircle(rotateKnob, handleRadius, handleStroke);
+            canvas.drawCircle(rotateKnob, effectiveHandleRadius, handleFill);
+            canvas.drawCircle(rotateKnob, effectiveHandleRadius, handleStroke);
 
             // If the selected object is a PathObject, render its anchor nodes along the curve
-            // only when explicitly enabled or for simple shapes (<= 8 anchors) to prevent visual clutter
+            // only when explicitly enabled or for simple shapes (<= 8 anchors) when sufficiently sized on screen
+            // to prevent visual clutter and green dot overload on small vector elements.
             if (targetObj is PathObject) {
               final nodes = PathNodeEngine.extractNodes(targetObj);
               final anchorCount = nodes.where((n) => n.isAnchor).length;
               if (showPathNodes ||
-                  anchorCount <= PathSubpathEngine.kMaxSelectModeAnchorThreshold) {
+                  (screenMinDim >= 36.0 &&
+                      anchorCount <=
+                          PathSubpathEngine.kMaxSelectModeAnchorThreshold)) {
                 _paintPathAnchorNodes(canvas, targetObj);
               }
             }
@@ -214,7 +240,9 @@ class OverlayPainter extends CustomPainter {
     final double zoom = scene.viewport.zoomScale.clamp(0.05, 20.0);
     final double strokeWidth = 1.0 / zoom;
     final double crossTickLength = 4.0 / zoom;
-    const Color guideColor = Color(0xFFFF3366); // Vibrant Figma-style snap guide pink
+    const Color guideColor = Color(
+      0xFFFF3366,
+    ); // Vibrant Figma-style snap guide pink
 
     final Paint guidePaint = Paint()
       ..color = guideColor
@@ -392,28 +420,33 @@ class OverlayPainter extends CustomPainter {
     PathNode? activeNode,
   ) {
     final double zoom = scene.viewport.zoomScale.clamp(0.05, 20.0);
-    final double anchorRadius = 5.0 / zoom;
-    final double controlRadius = 3.5 / zoom;
-    final double strokeWidth = 1.5 / zoom;
+    final nodes = PathNodeEngine.extractNodes(pathObj);
+    final bool isDensePath = nodes.length > 16;
+
+    // Adapt node radius to avoid overlapping visual noise on dense paths
+    final double anchorRadius = (isDensePath ? 3.0 : 4.0) / zoom;
+    final double controlRadius = (isDensePath ? 2.5 : 3.2) / zoom;
+    final double strokeWidth = 1.2 / zoom;
 
     // Subtle outline of the path itself
     final Paint pathOutlinePaint = Paint()
-      ..color = selectionColor.withValues(alpha: 0.6)
+      ..color = selectionColor.withValues(alpha: 0.7)
       ..style = PaintingStyle.stroke
       ..strokeWidth = strokeWidth;
     canvas.drawPath(pathObj.path, pathOutlinePaint);
 
     final Paint whiskerPaint = Paint()
-      ..color = Colors.white.withValues(alpha: 0.45)
+      ..color = Colors.white.withValues(alpha: 0.6)
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1.0 / zoom;
 
     final Paint controlFill = Paint()
-      ..color = const Color(0xFF8FD8FF) // Cyan for control points
+      ..color =
+          const Color(0xFF8FD8FF) // Cyan for control points
       ..style = PaintingStyle.fill;
 
     final Paint controlStroke = Paint()
-      ..color = Colors.black
+      ..color = Colors.black87
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1.0 / zoom;
 
@@ -430,25 +463,42 @@ class OverlayPainter extends CustomPainter {
       ..color = selectionColor
       ..style = PaintingStyle.fill;
 
-    final nodes = PathNodeEngine.extractNodes(pathObj);
+    // Determine which control handles to display:
+    // In Figma / Illustrator standard workflow, Bézier tangent handles are ONLY
+    // rendered for the active/selected anchor or its associated handles.
+    // For small/simple paths (<= 16 nodes), all handles are safe to display;
+    // for complex paths, we only show handles for the active anchor to avoid overwhelming clutter.
+    final Offset? activeAnchorPos = activeNode == null
+        ? null
+        : (activeNode.isAnchor ? activeNode.position : activeNode.parentAnchor);
 
     // 1. Draw whisker connector lines for control handles
     for (final node in nodes) {
       if (!node.isAnchor && node.parentAnchor != null) {
-        canvas.drawLine(node.parentAnchor!, node.position, whiskerPaint);
+        final bool shouldShow =
+            !isDensePath ||
+            (activeAnchorPos != null && node.parentAnchor == activeAnchorPos);
+        if (shouldShow) {
+          canvas.drawLine(node.parentAnchor!, node.position, whiskerPaint);
+        }
       }
     }
 
     // 2. Draw control handles (tangents)
     for (final node in nodes) {
       if (!node.isAnchor) {
-        final bool isActive = activeNode == node;
-        canvas.drawCircle(
-          node.position,
-          controlRadius,
-          isActive ? activePaint : controlFill,
-        );
-        canvas.drawCircle(node.position, controlRadius, controlStroke);
+        final bool shouldShow =
+            !isDensePath ||
+            (activeAnchorPos != null && node.parentAnchor == activeAnchorPos);
+        if (shouldShow) {
+          final bool isActive = activeNode == node;
+          canvas.drawCircle(
+            node.position,
+            controlRadius,
+            isActive ? activePaint : controlFill,
+          );
+          canvas.drawCircle(node.position, controlRadius, controlStroke);
+        }
       }
     }
 
@@ -474,6 +524,7 @@ class OverlayPainter extends CustomPainter {
         oldDelegate.marqueeRect != marqueeRect ||
         oldDelegate.selectionColor != selectionColor ||
         oldDelegate.activeTool != activeTool ||
-        oldDelegate.showPathNodes != showPathNodes;
+        oldDelegate.showPathNodes != showPathNodes ||
+        (activeTool is PathEditTool);
   }
 }

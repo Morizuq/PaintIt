@@ -63,7 +63,7 @@ class _CodegenModalState extends ConsumerState<CodegenModal> {
 
       if (matchedGroupId != null) {
         _selectedScope = 'group:$matchedGroupId';
-        _customLayerIds = Set<String>.from(scene.groups[matchedGroupId]!);
+        _customLayerIds = Set<String>.from(scene.resolveLeafObjectIds(matchedGroupId));
         final groupName = scene.getGroupName(matchedGroupId);
         final clean = DartCodeGenerator.sanitizeClassName(groupName);
         defaultName = clean.endsWith('Widget') ? clean : '${clean}Widget';
@@ -120,7 +120,7 @@ class _CodegenModalState extends ConsumerState<CodegenModal> {
       return selected.isNotEmpty ? selected : allObjects;
     } else if (_selectedScope.startsWith('group:')) {
       final groupId = _selectedScope.substring(6);
-      final memberIds = scene.groups[groupId] ?? const {};
+      final memberIds = scene.resolveLeafObjectIds(groupId);
       final groupObjects = allObjects
           .where((o) => memberIds.contains(o.id))
           .toList();
@@ -661,7 +661,7 @@ class _CodegenModalState extends ConsumerState<CodegenModal> {
                             } else if (newScope.startsWith('group:')) {
                               final gid = newScope.substring(6);
                               _customLayerIds = Set<String>.from(
-                                scene.groups[gid] ?? const {},
+                                scene.resolveLeafObjectIds(gid),
                               );
                             }
                             if (!_userEditedName) {

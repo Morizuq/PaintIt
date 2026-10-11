@@ -51,6 +51,8 @@ class SelectTool implements CanvasTool {
   Offset? _lastEffectiveDelta;
 
   bool get isRotating => _isRotating;
+  ResizeHandle? get activeHandle => _activeHandle;
+  PathNode? get activeNode => _activeNode;
   Offset? get rotatePivot => _rotatePivot;
   double get currentRotationAngle => _currentRotationAngle;
   List<AlignmentGuide> get activeGuides => _activeGuides;
@@ -81,54 +83,67 @@ class SelectTool implements CanvasTool {
       if (selected != null) {
         final double zoom = scene.viewport.zoomScale.clamp(0.05, 20.0);
         final double handleHitRadius = 14.0 / zoom;
+        final double screenMinDim =
+            math.min(selected.bounds.width, selected.bounds.height) * zoom;
+        final bool isSmallObject = screenMinDim < 40.0;
+        final bool isBodyHit = selected.hitTest(worldPoint);
 
-        // Check if user clicked an anchor node on a PathObject (only on simple primitives <= 8 anchors
-        // to prevent node hijacking and clutter on complex imported vector paths)
-        if (selected is PathObject) {
-          final nodes = PathNodeEngine.extractNodes(selected);
-          final anchorCount = nodes.where((n) => n.isAnchor).length;
-          if (anchorCount <= PathSubpathEngine.kMaxSelectModeAnchorThreshold) {
-            final hitNode = PathNodeEngine.hitTestNode(
-              nodes,
-              worldPoint,
-              handleHitRadius,
-            );
-            if (hitNode != null) {
-              _activeNode = hitNode;
-              _initialNodeObject = selected;
-              _currentNodeDraft = selected;
-              return;
+        // If the user clicked directly on the body of a small object, prioritize
+        // translating/moving it over handle resizing or vector node deforming.
+        if (isBodyHit && isSmallObject) {
+          // Fall through to Step 2 for immediate object drag/move
+        } else {
+          // Check if user clicked an anchor node on a PathObject (only on simple primitives <= 8 anchors
+          // when sufficiently sized on screen to prevent node hijacking on small vector elements)
+          if (!isSmallObject && selected is PathObject) {
+            final nodes = PathNodeEngine.extractNodes(selected);
+            final anchorCount = nodes.where((n) => n.isAnchor).length;
+            if (anchorCount <=
+                PathSubpathEngine.kMaxSelectModeAnchorThreshold) {
+              final hitNode = PathNodeEngine.hitTestNode(
+                nodes,
+                worldPoint,
+                handleHitRadius,
+              );
+              if (hitNode != null) {
+                _activeNode = hitNode;
+                _initialNodeObject = selected;
+                _currentNodeDraft = selected;
+                return;
+              }
             }
           }
-        }
 
-        // Check top rotation handle stalk & knob
-        final double stalkLength = 22.0 / zoom;
-        final Offset rotateKnob = Offset(
-          selected.bounds.center.dx,
-          selected.bounds.top - stalkLength,
-        );
-        if ((worldPoint - rotateKnob).distance <= handleHitRadius) {
-          _isRotating = true;
-          _rotatePivot = selected.bounds.center;
-          _initialRotateAngle = math.atan2(
-            worldPoint.dy - _rotatePivot!.dy,
-            worldPoint.dx - _rotatePivot!.dx,
+          // Check top rotation handle stalk & knob
+          final double stalkLength = 22.0 / zoom;
+          final Offset rotateKnob = Offset(
+            selected.bounds.center.dx,
+            selected.bounds.top - stalkLength,
           );
-          _initialRotateObject = selected;
-          return;
-        }
+          if ((worldPoint - rotateKnob).distance <= handleHitRadius) {
+            _isRotating = true;
+            _rotatePivot = selected.bounds.center;
+            _initialRotateAngle = math.atan2(
+              worldPoint.dy - _rotatePivot!.dy,
+              worldPoint.dx - _rotatePivot!.dx,
+            );
+            _initialRotateObject = selected;
+            return;
+          }
 
-        final ResizeHandle? handle = ResizeHandle.hitTest(
-          selected.bounds,
-          worldPoint,
-          handleHitRadius,
-        );
+          final ResizeHandle? handle = ResizeHandle.hitTest(
+            selected.bounds,
+            worldPoint,
+            handleHitRadius,
+            minScreenDimension: 32.0,
+            zoomScale: zoom,
+          );
 
-        if (handle != null) {
-          _activeHandle = handle;
-          _initialResizingObject = selected;
-          return;
+          if (handle != null) {
+            _activeHandle = handle;
+            _initialResizingObject = selected;
+            return;
+          }
         }
       }
     } else if (scene.selectedIds.length > 1) {
@@ -138,19 +153,29 @@ class SelectTool implements CanvasTool {
         final double zoom = scene.viewport.zoomScale.clamp(0.05, 20.0);
         final double handleHitRadius = 14.0 / zoom;
 
-        final ResizeHandle? handle = ResizeHandle.hitTest(
-          groupBounds,
-          worldPoint,
-          handleHitRadius,
-        );
-        if (handle != null) {
-          _activeHandle = handle;
-          _initialGroupBounds = groupBounds;
-          _initialGroupObjects = [
-            for (final obj in scene.objects)
-              if (scene.selectedIds.contains(obj.id)) obj,
-          ];
-          return;
+        // If pointer directly hits one of the selected objects inside the group,
+        // prioritize moving the multi-selection over corner resizing.
+        final CanvasObject? hitObj = scene.findTopmostObjectAt(worldPoint);
+        final bool isHitOnSelection =
+            hitObj != null && scene.selectedIds.contains(hitObj.id);
+
+        if (!isHitOnSelection) {
+          final ResizeHandle? handle = ResizeHandle.hitTest(
+            groupBounds,
+            worldPoint,
+            handleHitRadius,
+            minScreenDimension: 32.0,
+            zoomScale: zoom,
+          );
+          if (handle != null) {
+            _activeHandle = handle;
+            _initialGroupBounds = groupBounds;
+            _initialGroupObjects = [
+              for (final obj in scene.objects)
+                if (scene.selectedIds.contains(obj.id)) obj,
+            ];
+            return;
+          }
         }
       }
     }

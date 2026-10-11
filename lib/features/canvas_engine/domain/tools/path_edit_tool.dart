@@ -44,6 +44,7 @@ class PathEditTool implements CanvasTool {
       _activeNode = hit;
       _initialObject = target;
       _currentDraft = target;
+      context.setDraftObject(target);
     }
   }
 

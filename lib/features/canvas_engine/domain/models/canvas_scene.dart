@@ -52,17 +52,120 @@ class CanvasScene {
     return fallbackIndex != null ? 'Group $fallbackIndex' : 'Group';
   }
 
-  /// Returns all object IDs belonging to the same group as [objectId], or `{objectId}` if ungrouped.
-  Set<String> getGroupMembers(String objectId) {
-    for (final members in groups.values) {
-      if (members.contains(objectId)) {
-        return members;
+  /// Recursively resolves all leaf object IDs contained in [groupId] (including inside any subgroups).
+  Set<String> resolveLeafObjectIds(String groupId) {
+    final Set<String> result = {};
+    final members = groups[groupId] ?? const {};
+    for (final memberId in members) {
+      if (groups.containsKey(memberId)) {
+        result.addAll(resolveLeafObjectIds(memberId));
+      } else {
+        result.add(memberId);
       }
     }
-    return {objectId};
+    return result;
   }
 
-  /// Returns true if [objectId] is part of a persistent group.
+  /// Returns the immediate parent group ID containing [itemId] (where [itemId] can be an object ID or subgroup ID).
+  String? getParentGroupId(String itemId) {
+    for (final entry in groups.entries) {
+      if (entry.value.contains(itemId)) {
+        return entry.key;
+      }
+    }
+    return null;
+  }
+
+  /// Returns the top-level root group ID containing [itemId].
+  String getRootGroupId(String itemId) {
+    String current = itemId;
+    final Set<String> visited = {};
+    while (true) {
+      visited.add(current);
+      final parent = getParentGroupId(current);
+      if (parent == null || visited.contains(parent)) return current;
+      current = parent;
+    }
+  }
+
+  /// Returns true if [groupId] is a subgroup of another group.
+  bool isSubgroup(String groupId) => getParentGroupId(groupId) != null;
+
+  /// Returns true if [groupId] is a top-level group (not nested in another group).
+  bool isTopLevelGroup(String groupId) =>
+      groups.containsKey(groupId) && !isSubgroup(groupId);
+
+  /// Returns direct child group IDs belonging to [groupId].
+  Set<String> getDirectChildGroups(String groupId) {
+    final members = groups[groupId] ?? const {};
+    return members.where(groups.containsKey).toSet();
+  }
+
+  /// Returns direct child object IDs belonging to [groupId].
+  Set<String> getDirectChildObjects(String groupId) {
+    final members = groups[groupId] ?? const {};
+    return members.where((id) => !groups.containsKey(id)).toSet();
+  }
+
+  /// Returns all object IDs belonging to the same group or subgroup as [objectId], or `{objectId}` if ungrouped.
+  ///
+  /// Supports hierarchical multi-level drill-down selection:
+  /// - When unselected: returns the entire root group's leaf objects.
+  /// - When the root group is already selected: drills down into the immediate subgroup's leaf objects!
+  /// Returns all object IDs belonging to the same group or subgroup as [objectId], or `{objectId}` if ungrouped.
+  ///
+  /// Supports hierarchical multi-level drill-down selection:
+  /// - When unselected: returns the entire root group's leaf objects.
+  /// - When the root group is already selected: drills down into the subgroup's leaf objects.
+  /// - When the subgroup is already selected: isolates the individual leaf object.
+  Set<String> getGroupMembers(String objectId) {
+    final immediateParentId = getGroupIdForObject(objectId);
+    if (immediateParentId == null) {
+      return {objectId};
+    }
+
+    // Build ancestor chain from immediate parent up to root group
+    final List<String> groupAncestors = [];
+    String? current = immediateParentId;
+    final Set<String> visited = {};
+    while (current != null && !visited.contains(current)) {
+      groupAncestors.add(current);
+      visited.add(current);
+      current = getParentGroupId(current);
+    }
+
+    if (groupAncestors.length == 1) {
+      // 1-level flat group
+      return resolveLeafObjectIds(groupAncestors.first);
+    }
+
+    // Already isolated leaf object: maintain leaf selection
+    if (selectedIds.length == 1 && selectedIds.contains(objectId)) {
+      return {objectId};
+    }
+
+    // Immediate subgroup already selected: isolate leaf object
+    final immediateLeaves = resolveLeafObjectIds(immediateParentId);
+    if (selectedIds.containsAll(immediateLeaves) &&
+        selectedIds.length <= immediateLeaves.length) {
+      return {objectId};
+    }
+
+    // Check ancestors top-down [rootGroup, ..., childGroup]
+    final topDown = groupAncestors.reversed.toList();
+    for (int i = 0; i < topDown.length - 1; i++) {
+      final parentLeaves = resolveLeafObjectIds(topDown[i]);
+      if (selectedIds.containsAll(parentLeaves) &&
+          selectedIds.length <= parentLeaves.length) {
+        return resolveLeafObjectIds(topDown[i + 1]);
+      }
+    }
+
+    // Default: select the root group
+    return resolveLeafObjectIds(topDown.first);
+  }
+
+  /// Returns true if [objectId] is part of a persistent group or subgroup.
   bool isGrouped(String objectId) {
     for (final members in groups.values) {
       if (members.contains(objectId)) return true;
@@ -70,7 +173,7 @@ class CanvasScene {
     return false;
   }
 
-  /// Returns the group ID containing [objectId], or null if ungrouped.
+  /// Returns the immediate group ID containing [objectId], or null if ungrouped.
   String? getGroupIdForObject(String objectId) {
     for (final entry in groups.entries) {
       if (entry.value.contains(objectId)) {
@@ -107,7 +210,9 @@ class CanvasScene {
   /// Returns null if no objects are selected.
   Rect? get selectedBounds {
     final selected = objects
-        .where((obj) => selectedIds.contains(obj.id) && !hiddenIds.contains(obj.id))
+        .where(
+          (obj) => selectedIds.contains(obj.id) && !hiddenIds.contains(obj.id),
+        )
         .toList();
     if (selected.isEmpty) return null;
     Rect combined = selected.first.bounds;

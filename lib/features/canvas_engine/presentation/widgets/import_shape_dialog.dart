@@ -210,14 +210,72 @@ class _ImportShapeDialogState extends ConsumerState<ImportShapeDialog>
     }
 
     if (finalParts.length > 1) {
-      final String groupId = 'group_${DateTime.now().microsecondsSinceEpoch}';
-      final Set<String> memberIds = {for (final p in finalParts) p.id};
-
       controller.executeCommand(AddObjectsCommand(addedObjects: finalParts));
-      controller.executeCommand(
-        GroupObjectsCommand(groupId: groupId, memberIds: memberIds),
-      );
-      controller.setSelectedIds(memberIds);
+
+      final int nowMicros = DateTime.now().microsecondsSinceEpoch;
+      final String mainGroupId = 'group_$nowMicros';
+
+      // Robust dual vertical cluster detection (e.g. Emblem on top, Wordmark text on bottom)
+      final sortedByCenterY = List<PathObject>.from(finalParts)
+        ..sort((a, b) => a.bounds.center.dy.compareTo(b.bounds.center.dy));
+
+      int bestSplit = -1;
+      double maxCentroidGap = 0.0;
+      for (int i = 0; i < sortedByCenterY.length - 1; i++) {
+        final double gap = sortedByCenterY[i + 1].bounds.center.dy -
+            sortedByCenterY[i].bounds.center.dy;
+        if (gap > maxCentroidGap) {
+          maxCentroidGap = gap;
+          bestSplit = i + 1;
+        }
+      }
+
+      final bool hasDistinctVerticalClusters = bestSplit > 0 &&
+          bestSplit < sortedByCenterY.length &&
+          maxCentroidGap >= math.max(8.0, nonNullBounds.height * 0.10);
+
+      if (hasDistinctVerticalClusters) {
+        final topParts = sortedByCenterY.take(bestSplit).toList();
+        final bottomParts = sortedByCenterY.skip(bestSplit).toList();
+        final String iconSubgroupId = 'group_${nowMicros}_emblem';
+        final String textSubgroupId = 'group_${nowMicros}_wordmark';
+        final Set<String> topMemberIds = {for (final p in topParts) p.id};
+        final Set<String> bottomMemberIds = {for (final p in bottomParts) p.id};
+
+        // Create Emblem subgroup
+        controller.executeCommand(
+          GroupObjectsCommand(
+            groupId: iconSubgroupId,
+            memberIds: topMemberIds,
+          ),
+        );
+        controller.renameGroup(iconSubgroupId, 'Emblem');
+
+        // Create Wordmark subgroup
+        controller.executeCommand(
+          GroupObjectsCommand(
+            groupId: textSubgroupId,
+            memberIds: bottomMemberIds,
+          ),
+        );
+        controller.renameGroup(textSubgroupId, 'Wordmark');
+
+        // Create Parent Group wrapping both subgroups
+        controller.executeCommand(
+          GroupObjectsCommand(
+            groupId: mainGroupId,
+            memberIds: {iconSubgroupId, textSubgroupId},
+          ),
+        );
+        controller.renameGroup(mainGroupId, 'Tesla');
+      } else {
+        final Set<String> memberIds = {for (final p in finalParts) p.id};
+        controller.executeCommand(
+          GroupObjectsCommand(groupId: mainGroupId, memberIds: memberIds),
+        );
+      }
+
+      controller.setSelectedIds({for (final p in finalParts) p.id});
     } else {
       controller.executeCommand(AddObjectCommand(object: finalParts.first));
       controller.setSelectedIds({finalParts.first.id});

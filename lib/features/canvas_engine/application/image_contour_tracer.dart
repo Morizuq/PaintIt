@@ -202,31 +202,17 @@ class ImageContourTracer {
     final int h = workImage.height;
     final Uint8List px = byteData.buffer.asUint8List();
 
-    final bool hasAlpha = _hasAlpha(px, w * h);
-    final _Palette pal = _buildPalette(px, w, h, tolerance, hasAlpha);
-    if (pal.fg.isEmpty) return workImage;
-
-    final Uint8List labels = _classify(
-      px,
-      w,
-      h,
-      1,
-      pal,
-      tolerance * 441.67 * 0.5,
-      hasAlpha,
+    final Uint8List out = await compute(
+      _removeBgCore,
+      _RemoveBgArgs(
+        px: px,
+        w: w,
+        h: h,
+        tolerance: tolerance,
+        invert: invert,
+        hollow: hollowInteriorHoles,
+      ),
     );
-    if (!invert && !hollowInteriorHoles) _fillInterior(labels, w, h);
-
-    final Uint8List out = Uint8List(w * h * 4);
-    for (int i = 0; i < w * h; i++) {
-      final bool fg = invert ? labels[i] == 0 : labels[i] != 0;
-      if (fg) {
-        out[i * 4] = px[i * 4];
-        out[i * 4 + 1] = px[i * 4 + 1];
-        out[i * 4 + 2] = px[i * 4 + 2];
-        out[i * 4 + 3] = 255;
-      }
-    }
 
     final ui.ImmutableBuffer buf = await ui.ImmutableBuffer.fromUint8List(out);
     final ui.ImageDescriptor desc = ui.ImageDescriptor.raw(
@@ -300,6 +286,56 @@ class _RawTrace {
   final int dominantArgb;
   final List<_RawLayer> layers;
   const _RawTrace(this.dominantArgb, this.layers);
+}
+
+class _RemoveBgArgs {
+  final Uint8List px;
+  final int w;
+  final int h;
+  final double tolerance;
+  final bool invert;
+  final bool hollow;
+
+  const _RemoveBgArgs({
+    required this.px,
+    required this.w,
+    required this.h,
+    required this.tolerance,
+    required this.invert,
+    required this.hollow,
+  });
+}
+
+Uint8List _removeBgCore(_RemoveBgArgs args) {
+  final int w = args.w;
+  final int h = args.h;
+  final Uint8List px = args.px;
+  final bool hasAlpha = _hasAlpha(px, w * h);
+  final _Palette pal = _buildPalette(px, w, h, args.tolerance, hasAlpha);
+  if (pal.fg.isEmpty) return px;
+
+  final Uint8List labels = _classify(
+    px,
+    w,
+    h,
+    1,
+    pal,
+    args.tolerance * 441.67 * 0.5,
+    hasAlpha,
+  );
+  if (!args.invert && !args.hollow) _fillInterior(labels, w, h);
+
+  final Uint8List out = Uint8List(w * h * 4);
+  for (int i = 0; i < w * h; i++) {
+    final bool fg = args.invert ? labels[i] == 0 : labels[i] != 0;
+    if (fg) {
+      out[i * 4] = px[i * 4];
+      out[i * 4 + 1] = px[i * 4 + 1];
+      out[i * 4 + 2] = px[i * 4 + 2];
+      out[i * 4 + 3] = 255;
+    }
+  }
+  return out;
 }
 
 // ═════════════════════════════════════════════════════════════════════════════

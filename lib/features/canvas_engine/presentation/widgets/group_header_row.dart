@@ -14,6 +14,7 @@ class GroupHeaderRow extends StatefulWidget {
   final bool isCollapsed;
   final bool isHidden;
   final bool isLocked;
+  final int depth;
   final VoidCallback onToggleCollapse;
   final VoidCallback onSelect;
   final VoidCallback onToggleVisibility;
@@ -27,6 +28,7 @@ class GroupHeaderRow extends StatefulWidget {
     required this.groupId,
     required this.groupName,
     required this.memberCount,
+    this.depth = 0,
     required this.isSelected,
     required this.isPartiallySelected,
     required this.isCollapsed,
@@ -129,8 +131,11 @@ class _GroupHeaderRowState extends State<GroupHeaderRow> {
 
   @override
   Widget build(BuildContext context) {
-    return DragTarget<String>(
-      onWillAcceptWithDetails: (details) => details.data.isNotEmpty,
+    final Widget rowWidget = DragTarget<String>(
+      onWillAcceptWithDetails: (details) =>
+          details.data.isNotEmpty &&
+          details.data != widget.groupId &&
+          details.data != 'group:${widget.groupId}',
       onAcceptWithDetails: (details) {
         widget.onAcceptDrop(details.data);
       },
@@ -141,10 +146,12 @@ class _GroupHeaderRowState extends State<GroupHeaderRow> {
         final Color highlightColor = isHovered
             ? (isDark ? const Color(0x15FFFFFF) : const Color(0x0C000000))
             : (widget.isSelected
-                ? (isDark ? const Color(0x1CB9FF66) : const Color(0x1470E000))
-                : (widget.isPartiallySelected
-                    ? (isDark ? const Color(0x10B9FF66) : const Color(0x0A70E000))
-                    : Colors.transparent));
+                  ? (isDark ? const Color(0x1CB9FF66) : const Color(0x1470E000))
+                  : (widget.isPartiallySelected
+                        ? (isDark
+                              ? const Color(0x10B9FF66)
+                              : const Color(0x0A70E000))
+                        : Colors.transparent));
 
         return Container(
           margin: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
@@ -156,14 +163,17 @@ class _GroupHeaderRowState extends State<GroupHeaderRow> {
                     bottom: BorderSide(color: Color(0xFFB9FF66), width: 2),
                   )
                 : (widget.isSelected
-                    ? const Border(
-                        left: BorderSide(color: Color(0xFFB9FF66), width: 3),
-                      )
-                    : (widget.isPartiallySelected
-                        ? const Border(
-                            left: BorderSide(color: Color(0x66B9FF66), width: 3),
-                          )
-                        : null)),
+                      ? const Border(
+                          left: BorderSide(color: Color(0xFFB9FF66), width: 3),
+                        )
+                      : (widget.isPartiallySelected
+                            ? const Border(
+                                left: BorderSide(
+                                  color: Color(0x66B9FF66),
+                                  width: 3,
+                                ),
+                              )
+                            : null)),
           ),
           child: Material(
             color: Colors.transparent,
@@ -171,7 +181,12 @@ class _GroupHeaderRowState extends State<GroupHeaderRow> {
               borderRadius: BorderRadius.circular(6),
               onTap: _isEditing ? null : _handleGroupTap,
               child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                padding: EdgeInsets.only(
+                  left: 6 + (widget.depth * 14.0),
+                  right: 6,
+                  top: 4,
+                  bottom: 4,
+                ),
                 child: Row(
                   children: [
                     // Multi-select Checkbox button for group
@@ -188,10 +203,12 @@ class _GroupHeaderRowState extends State<GroupHeaderRow> {
                             widget.isSelected
                                 ? Icons.check_box_rounded
                                 : (widget.isPartiallySelected
-                                    ? Icons.indeterminate_check_box_rounded
-                                    : Icons.check_box_outline_blank_rounded),
+                                      ? Icons.indeterminate_check_box_rounded
+                                      : Icons.check_box_outline_blank_rounded),
                             size: 14,
-                            color: (widget.isSelected || widget.isPartiallySelected)
+                            color:
+                                (widget.isSelected ||
+                                    widget.isPartiallySelected)
                                 ? const Color(0xFFB9FF66)
                                 : const Color(0x35808080),
                           ),
@@ -231,7 +248,8 @@ class _GroupHeaderRowState extends State<GroupHeaderRow> {
                           ? Focus(
                               onKeyEvent: (node, event) {
                                 if (event is KeyDownEvent &&
-                                    event.logicalKey == LogicalKeyboardKey.escape) {
+                                    event.logicalKey ==
+                                        LogicalKeyboardKey.escape) {
                                   _cancelEditing();
                                   return KeyEventResult.handled;
                                 }
@@ -375,6 +393,46 @@ class _GroupHeaderRowState extends State<GroupHeaderRow> {
           ),
         );
       },
+    );
+
+    return Draggable<String>(
+      data: 'group:${widget.groupId}',
+      dragAnchorStrategy: pointerDragAnchorStrategy,
+      feedback: Material(
+        color: Colors.transparent,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          decoration: BoxDecoration(
+            color: const Color(0xE01E222B),
+            borderRadius: BorderRadius.circular(6),
+            border: Border.all(color: const Color(0xFFB9FF66), width: 1.5),
+            boxShadow: const [
+              BoxShadow(
+                color: Color(0x40000000),
+                blurRadius: 8,
+                offset: Offset(0, 3),
+              ),
+            ],
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.folder, size: 14, color: Color(0xFFB9FF66)),
+              const SizedBox(width: 6),
+              Text(
+                widget.groupName,
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: Colors.white,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+      childWhenDragging: Opacity(opacity: 0.35, child: rowWidget),
+      child: rowWidget,
     );
   }
 }

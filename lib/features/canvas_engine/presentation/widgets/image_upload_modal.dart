@@ -195,6 +195,9 @@ class _ImageUploadModalState extends ConsumerState<ImageUploadModal>
       _tracedCommands = [];
     });
 
+    // Yield frame so the loading spinners and overlays paint immediately before compute isolate runs
+    await Future<void>.delayed(const Duration(milliseconds: 32));
+
     try {
       final activeCrop = _showCropOverlay
           ? _cropRect
@@ -477,7 +480,7 @@ class _ImageUploadModalState extends ConsumerState<ImageUploadModal>
       child: Row(
         children: List.generate(tabs.length, (i) {
           final isActive = i == _activeTab;
-          final isEnabled = i == 0 || _decodedImage != null;
+          final isEnabled = (i == 0 || _decodedImage != null) && !_isProcessing;
           return Expanded(
             child: GestureDetector(
               onTap: isEnabled
@@ -572,9 +575,73 @@ class _ImageUploadModalState extends ConsumerState<ImageUploadModal>
               ),
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(15),
-                child: _decodedImage == null
-                    ? _buildDropPlaceholder(isDark, accent)
-                    : _buildImageWithCrop(isDark, accent, borderColor),
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    _decodedImage == null
+                        ? _buildDropPlaceholder(isDark, accent)
+                        : _buildImageWithCrop(isDark, accent, borderColor),
+                    if (_isProcessing)
+                      Container(
+                        color: Colors.black.withValues(alpha: 0.6),
+                        child: Center(
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 22,
+                              vertical: 18,
+                            ),
+                            decoration: BoxDecoration(
+                              color: isDark
+                                  ? const Color(0xFF14171F)
+                                  : Colors.white,
+                              borderRadius: BorderRadius.circular(14),
+                              boxShadow: const [
+                                BoxShadow(
+                                  color: Color(0x44000000),
+                                  blurRadius: 20,
+                                  offset: Offset(0, 6),
+                                ),
+                              ],
+                              border: Border.all(
+                                color: isDark
+                                    ? const Color(0xFF282C35)
+                                    : const Color(0xFFE2E4E8),
+                              ),
+                            ),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                SizedBox(
+                                  width: 24,
+                                  height: 24,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2.5,
+                                    color: accent,
+                                  ),
+                                ),
+                                const SizedBox(height: 14),
+                                const Text(
+                                  'Removing background & tracing contours…',
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                const SizedBox(height: 4),
+                                const Text(
+                                  'Extracting vector shapes with sub-pixel precision',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    color: Colors.grey,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
               ),
             ),
           ),
@@ -587,10 +654,19 @@ class _ImageUploadModalState extends ConsumerState<ImageUploadModal>
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               ElevatedButton.icon(
-                icon: const Icon(Icons.auto_fix_high_rounded, size: 16),
-                label: const Text(
-                  'Remove BG  →',
-                  style: TextStyle(fontWeight: FontWeight.w700),
+                icon: _isProcessing
+                    ? const SizedBox(
+                        width: 14,
+                        height: 14,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Color(0xFF0B0C0F),
+                        ),
+                      )
+                    : const Icon(Icons.auto_fix_high_rounded, size: 16),
+                label: Text(
+                  _isProcessing ? 'Removing Background…' : 'Remove BG  →',
+                  style: const TextStyle(fontWeight: FontWeight.w700),
                 ),
                 style: ElevatedButton.styleFrom(
                   backgroundColor: accent,
@@ -600,10 +676,12 @@ class _ImageUploadModalState extends ConsumerState<ImageUploadModal>
                     borderRadius: BorderRadius.circular(10),
                   ),
                 ),
-                onPressed: () {
-                  setState(() => _activeTab = 1);
-                  _runRemoveBg();
-                },
+                onPressed: _isProcessing
+                    ? null
+                    : () {
+                        setState(() => _activeTab = 1);
+                        _runRemoveBg();
+                      },
               ),
               const SizedBox(height: 8),
               Row(
@@ -719,10 +797,19 @@ class _ImageUploadModalState extends ConsumerState<ImageUploadModal>
                 const SizedBox(width: 10),
                 // Advance to tab 2
                 ElevatedButton.icon(
-                  icon: const Icon(Icons.auto_fix_high_rounded, size: 16),
-                  label: const Text(
-                    'Remove BG  →',
-                    style: TextStyle(fontWeight: FontWeight.w700),
+                  icon: _isProcessing
+                      ? const SizedBox(
+                          width: 14,
+                          height: 14,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Color(0xFF0B0C0F),
+                          ),
+                        )
+                      : const Icon(Icons.auto_fix_high_rounded, size: 16),
+                  label: Text(
+                    _isProcessing ? 'Removing Background…' : 'Remove BG  →',
+                    style: const TextStyle(fontWeight: FontWeight.w700),
                   ),
                   style: ElevatedButton.styleFrom(
                     backgroundColor: accent,
@@ -735,10 +822,12 @@ class _ImageUploadModalState extends ConsumerState<ImageUploadModal>
                       borderRadius: BorderRadius.circular(10),
                     ),
                   ),
-                  onPressed: () {
-                    setState(() => _activeTab = 1);
-                    _runRemoveBg();
-                  },
+                  onPressed: _isProcessing
+                      ? null
+                      : () {
+                          setState(() => _activeTab = 1);
+                          _runRemoveBg();
+                        },
                 ),
               ],
             ],

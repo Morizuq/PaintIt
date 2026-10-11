@@ -119,6 +119,21 @@ class CanvasController extends Notifier<CanvasEngineState>
       );
       return false;
     }
+
+    // Idempotency guard: prevent creating redundant 1:1 wrapper groups
+    final selectedSet = state.scene.selectedIds;
+    for (final entry in state.scene.groups.entries) {
+      final leaves = state.scene.resolveLeafObjectIds(entry.key);
+      if (leaves.length == selectedSet.length &&
+          leaves.containsAll(selectedSet)) {
+        state = state.copyWith(
+          statusNotice:
+              'Selection is already grouped as "${state.scene.getGroupName(entry.key)}"',
+        );
+        return false;
+      }
+    }
+
     final String groupId = 'group_${DateTime.now().microsecondsSinceEpoch}';
     executeCommand(
       GroupObjectsCommand(
@@ -202,8 +217,86 @@ class CanvasController extends Notifier<CanvasEngineState>
     final next = !state.showPathNodesInSelectMode;
     state = state.copyWith(
       showPathNodesInSelectMode: next,
-      statusNotice: next ? 'Vector nodes shown in Select mode' : 'Vector nodes hidden (clean view)',
+      statusNotice: next
+          ? 'Vector nodes shown in Select mode'
+          : 'Vector nodes hidden (clean view)',
     );
+  }
+
+  /// Reparents an entity (object or subgroup) into a target group.
+  void moveEntityToGroup(String rawId, String targetGroupId) {
+    final String cleanId = rawId.startsWith('group:')
+        ? rawId.substring(6)
+        : rawId;
+    if (state.scene.groups.containsKey(cleanId)) {
+      moveGroupToGroup(cleanId, targetGroupId);
+    } else {
+      moveObjectToGroup(cleanId, targetGroupId);
+    }
+  }
+
+  /// Nests [childGroupId] inside [parentGroupId] as a subgroup.
+  void moveGroupToGroup(String childGroupId, String parentGroupId) {
+    if (childGroupId == parentGroupId) return;
+    if (!state.scene.groups.containsKey(childGroupId) ||
+        !state.scene.groups.containsKey(parentGroupId)) {
+      return;
+    }
+    // Prevent cycles
+    final String rootOfParent = state.scene.getRootGroupId(parentGroupId);
+    if (rootOfParent == childGroupId) return;
+
+    final newGroups = Map<String, Set<String>>.from(
+      state.scene.groups.map((k, v) => MapEntry(k, Set<String>.from(v))),
+    );
+
+    // Remove childGroupId from any previous parent group
+    for (final entry in newGroups.entries) {
+      if (entry.key != parentGroupId && entry.value.contains(childGroupId)) {
+        entry.value.remove(childGroupId);
+      }
+    }
+    newGroups.putIfAbsent(parentGroupId, () => <String>{}).add(childGroupId);
+
+    executeCommand(
+      MoveLayerHierarchyCommand(
+        oldObjects: state.scene.objects,
+        newObjects: state.scene.objects,
+        oldGroups: state.scene.groups,
+        newGroups: newGroups,
+      ),
+    );
+
+    state = state.copyWith(
+      statusNotice:
+          'Nested ${state.scene.getGroupName(childGroupId)} inside ${state.scene.getGroupName(parentGroupId)}',
+    );
+  }
+
+  /// Removes an entity (object or subgroup) from its enclosing parent group.
+  void removeEntityFromGroup(String rawId) {
+    final String cleanId = rawId.startsWith('group:')
+        ? rawId.substring(6)
+        : rawId;
+    if (state.scene.groups.containsKey(cleanId)) {
+      final parentId = state.scene.getParentGroupId(cleanId);
+      if (parentId == null) return;
+      final newGroups = Map<String, Set<String>>.from(
+        state.scene.groups.map((k, v) => MapEntry(k, Set<String>.from(v))),
+      );
+      newGroups[parentId]?.remove(cleanId);
+      executeCommand(
+        MoveLayerHierarchyCommand(
+          oldObjects: state.scene.objects,
+          newObjects: state.scene.objects,
+          oldGroups: state.scene.groups,
+          newGroups: newGroups,
+        ),
+      );
+      state = state.copyWith(statusNotice: 'Promoted group to top level');
+    } else {
+      removeObjectFromGroup(cleanId);
+    }
   }
 
   /// Reparents an object into a target group, adjusting scene hierarchy and z-order.
@@ -388,7 +481,7 @@ class CanvasController extends Notifier<CanvasEngineState>
   }
 
   void toggleGroupVisibility(String groupId) {
-    final members = state.scene.groups[groupId] ?? const {};
+    final members = state.scene.resolveLeafObjectIds(groupId);
     if (members.isEmpty) return;
     final allHidden = members.every(state.scene.hiddenIds.contains);
     final currentHidden = Set<String>.from(state.scene.hiddenIds);
@@ -408,7 +501,7 @@ class CanvasController extends Notifier<CanvasEngineState>
   }
 
   void toggleGroupLock(String groupId) {
-    final members = state.scene.groups[groupId] ?? const {};
+    final members = state.scene.resolveLeafObjectIds(groupId);
     if (members.isEmpty) return;
     final allLocked = members.every(state.scene.lockedIds.contains);
     final currentLocked = Set<String>.from(state.scene.lockedIds);
@@ -428,8 +521,8 @@ class CanvasController extends Notifier<CanvasEngineState>
   }
 
   void selectGroup(String groupId) {
-    final members = state.scene.groups[groupId];
-    if (members != null && members.isNotEmpty) {
+    final members = state.scene.resolveLeafObjectIds(groupId);
+    if (members.isNotEmpty) {
       setSelectedIds(members);
     }
   }
