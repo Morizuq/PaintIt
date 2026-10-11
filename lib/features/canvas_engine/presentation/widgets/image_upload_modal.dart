@@ -1,8 +1,11 @@
+import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:desktop_drop/desktop_drop.dart';
 import 'package:paintit/features/canvas_engine/application/canvas_image_picker.dart';
+import 'package:paintit/features/canvas_engine/application/image_format_validator.dart';
+import 'package:paintit/features/canvas_engine/application/svg_path_parser.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -12,8 +15,11 @@ import 'package:paintit/features/canvas_engine/application/dart_code_generator.d
 import 'package:paintit/features/canvas_engine/application/image_contour_tracer.dart';
 import 'package:paintit/features/canvas_engine/application/tool_controller.dart';
 import 'package:paintit/features/canvas_engine/domain/commands/add_object_command.dart';
+import 'package:paintit/features/canvas_engine/domain/commands/add_objects_command.dart';
+import 'package:paintit/features/canvas_engine/domain/commands/group_objects_command.dart';
 import 'package:paintit/features/canvas_engine/domain/models/paint_config.dart';
 import 'package:paintit/features/canvas_engine/domain/models/path_command.dart';
+import 'package:paintit/features/canvas_engine/domain/models/path_subpath_engine.dart';
 import 'package:paintit/features/canvas_engine/domain/models/primitives/path_object.dart';
 import 'package:paintit/features/canvas_engine/domain/models/reference_image.dart';
 import 'package:paintit/features/canvas_engine/domain/tools/polygon_tool.dart';
@@ -79,6 +85,9 @@ class _ImageUploadModalState extends ConsumerState<ImageUploadModal>
   VectorExportFormat _exportFormat = VectorExportFormat.fullWidget;
   bool _isProcessing = false;
   String? _errorMessage;
+  ImageValidationResult? _validationResult;
+  String? _pendingSvgContent;
+  String? _pendingSvgName;
   String _processingStage = 'Extracting vector paths…';
   String? _cachedVectorCode;
   String? _cachedCodeKey;
@@ -132,6 +141,9 @@ class _ImageUploadModalState extends ConsumerState<ImageUploadModal>
     setState(() {
       _isProcessing = true;
       _errorMessage = null;
+      _validationResult = null;
+      _pendingSvgContent = null;
+      _pendingSvgName = null;
       _imageName = name;
       _vectorNameController.text = DartCodeGenerator.sanitizeClassName(name);
       _decodedImage = null;
@@ -142,6 +154,22 @@ class _ImageUploadModalState extends ConsumerState<ImageUploadModal>
       _cropRect = const Rect.fromLTWH(0, 0, 1, 1);
       _showCropOverlay = false;
     });
+
+    // 1. Pre-validation: check magic bytes and file extensions before calling Skia decoder
+    final validation = ImageFormatValidator.validate(bytes, fileName: name);
+    if (!validation.isValid) {
+      if (!mounted) return;
+      setState(() {
+        _isProcessing = false;
+        _validationResult = validation;
+        _errorMessage = validation.errorMessage;
+        if (validation.isSvg) {
+          _pendingSvgContent = utf8.decode(bytes, allowMalformed: true);
+          _pendingSvgName = name;
+        }
+      });
+      return;
+    }
 
     try {
       final codec = await ui.instantiateImageCodec(bytes);
@@ -155,9 +183,110 @@ class _ImageUploadModalState extends ConsumerState<ImageUploadModal>
       if (mounted) {
         setState(() {
           _isProcessing = false;
-          _errorMessage = 'Could not decode image: $e';
+          _errorMessage =
+              'Could not decode "$name". Please ensure the file is a valid, uncorrupted PNG, JPG, WEBP, or BMP image.';
         });
       }
+    }
+  }
+
+  void _importSvgDirectly() {
+    if (_pendingSvgContent == null) return;
+    try {
+      final discretePaths =
+          SvgPathParser.extractDiscretePathData(_pendingSvgContent!);
+      if (discretePaths.isEmpty) {
+        setState(() {
+          _errorMessage =
+              'No vector paths could be found in this SVG document.';
+          _validationResult = null;
+        });
+        return;
+      }
+
+      final List<PathObject> rawParts = [];
+      for (int i = 0; i < discretePaths.length; i++) {
+        final parsed = SvgPathParser.parseWithCommands(discretePaths[i]);
+        if (parsed.path.getBounds().isEmpty) continue;
+        final temp = PathObject(
+          id: 'temp_$i',
+          position: parsed.path.getBounds().topLeft,
+          path: parsed.path,
+          commands: parsed.commands.isNotEmpty ? parsed.commands : null,
+          paintConfig: const PaintConfig(
+            color: Color(0xFFB9FF66),
+            paintingStyle: PaintingStyle.fill,
+          ),
+        );
+        final separated = PathSubpathEngine.separateSubpaths(temp);
+        rawParts.addAll(separated);
+      }
+
+      if (rawParts.isEmpty) {
+        setState(() {
+          _errorMessage =
+              'No valid vector geometry could be parsed from this SVG.';
+          _validationResult = null;
+        });
+        return;
+      }
+
+      final controller = ref.read(canvasControllerProvider.notifier);
+      final int nowMicros = DateTime.now().microsecondsSinceEpoch;
+      final int timestamp = DateTime.now().millisecondsSinceEpoch % 10000;
+      final List<PathObject> newObjects = [];
+
+      for (int i = 0; i < rawParts.length; i++) {
+        final part = rawParts[i];
+        final String partId = rawParts.length == 1
+            ? 'svg_$timestamp'
+            : 'svg_${timestamp}_part_${i + 1}';
+
+        newObjects.add(
+          PathObject(
+            id: partId,
+            position: part.path.getBounds().topLeft,
+            path: part.path,
+            commands: part.commands,
+            paintConfig: part.paintConfig,
+          ),
+        );
+      }
+
+      if (newObjects.length > 1) {
+        controller.executeCommand(AddObjectsCommand(addedObjects: newObjects));
+        final String groupId = 'group_$nowMicros';
+        controller.executeCommand(
+          GroupObjectsCommand(
+            groupId: groupId,
+            memberIds: {for (final obj in newObjects) obj.id},
+          ),
+        );
+        if (_pendingSvgName != null) {
+          controller.renameGroup(
+            groupId,
+            _pendingSvgName!.replaceAll('.svg', ''),
+          );
+        }
+      } else if (newObjects.isNotEmpty) {
+        controller.executeCommand(AddObjectsCommand(addedObjects: newObjects));
+      }
+
+      Navigator.of(context).pop();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Imported "${_pendingSvgName ?? 'SVG'}" directly onto canvas.',
+          ),
+          backgroundColor: const Color(0xFF1E222A),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    } catch (e) {
+      setState(() {
+        _errorMessage = 'Failed to parse SVG: $e';
+        _validationResult = null;
+      });
     }
   }
 
@@ -828,34 +957,8 @@ class _ImageUploadModalState extends ConsumerState<ImageUploadModal>
             ],
           ),
         if (_errorMessage != null) ...[
-          const SizedBox(height: 8),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-            decoration: BoxDecoration(
-              color: Colors.red.withValues(alpha: 0.15),
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: Colors.red.withValues(alpha: 0.4)),
-            ),
-            child: Row(
-              children: [
-                const Icon(
-                  Icons.error_outline_rounded,
-                  size: 14,
-                  color: Colors.redAccent,
-                ),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: Text(
-                    _errorMessage!,
-                    style: const TextStyle(
-                      fontSize: 11,
-                      color: Colors.redAccent,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
+          const SizedBox(height: 10),
+          _buildErrorBanner(),
         ],
         const SizedBox(height: 8),
         Text(
@@ -867,6 +970,155 @@ class _ImageUploadModalState extends ConsumerState<ImageUploadModal>
           textAlign: TextAlign.center,
         ),
       ],
+    );
+  }
+
+  Widget _buildErrorBanner({bool compact = false}) {
+    if (_errorMessage == null) return const SizedBox.shrink();
+
+    final isSvg = _validationResult?.isSvg == true;
+    final isAvif = _validationResult?.isAvif == true;
+    final isHeic = _validationResult?.isHeic == true;
+
+    // Theme color based on error severity and format context
+    final Color tintColor = isSvg
+        ? const Color(0xFFB9FF66)
+        : (isAvif || isHeic)
+            ? const Color(0xFFF59E0B)
+            : const Color(0xFFEF4444);
+
+    final IconData iconData = isSvg
+        ? Icons.polyline_rounded
+        : (isAvif || isHeic)
+            ? Icons.warning_amber_rounded
+            : Icons.error_outline_rounded;
+
+    final String title = isSvg
+        ? 'Vector SVG Detected'
+        : (isAvif
+            ? 'AVIF Format Not Supported'
+            : (isHeic
+                ? 'HEIC Format Not Supported'
+                : 'Image Decode Error'));
+
+    final String message = _errorMessage!;
+    final String? hint = _validationResult?.actionableHint;
+
+    return Container(
+      decoration: BoxDecoration(
+        color: tintColor.withValues(alpha: isSvg ? 0.08 : 0.07),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(
+          color: tintColor.withValues(alpha: 0.35),
+          width: 1,
+        ),
+      ),
+      padding: EdgeInsets.symmetric(
+        horizontal: 14,
+        vertical: compact ? 8 : 12,
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Icon(iconData, size: 18, color: tintColor),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                        color: tintColor,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      message,
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        color: Colors.white70,
+                        height: 1.3,
+                      ),
+                    ),
+                    if (hint != null && !isSvg) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        hint,
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          color: tintColor.withValues(alpha: 0.8),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              const SizedBox(width: 6),
+              InkWell(
+                onTap: () => setState(() {
+                  _errorMessage = null;
+                  _validationResult = null;
+                  _pendingSvgContent = null;
+                  _pendingSvgName = null;
+                }),
+                borderRadius: BorderRadius.circular(12),
+                child: Padding(
+                  padding: const EdgeInsets.all(4),
+                  child: Icon(
+                    Icons.close_rounded,
+                    size: 16,
+                    color: Colors.white.withValues(alpha: 0.5),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          if (isSvg && _pendingSvgContent != null) ...[
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                const SizedBox(width: 28),
+                Expanded(
+                  child: ElevatedButton.icon(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFFB9FF66),
+                      foregroundColor: const Color(0xFF0F141C),
+                      elevation: 0,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 9,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                    ),
+                    icon: const Icon(Icons.download_done_rounded, size: 16),
+                    label: Text(
+                      'Import "${_pendingSvgName ?? 'SVG'}" directly to Canvas',
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                      ),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    onPressed: _importSvgDirectly,
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ],
+      ),
     );
   }
 
@@ -1299,23 +1551,7 @@ class _ImageUploadModalState extends ConsumerState<ImageUploadModal>
                 bottom: 10,
                 left: 10,
                 right: 10,
-                child: Container(
-                  padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(
-                    color: Colors.red.withValues(alpha: 0.15),
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(
-                      color: Colors.red.withValues(alpha: 0.4),
-                    ),
-                  ),
-                  child: Text(
-                    _errorMessage!,
-                    style: const TextStyle(
-                      fontSize: 10.5,
-                      color: Colors.redAccent,
-                    ),
-                  ),
-                ),
+                child: _buildErrorBanner(compact: true),
               ),
           ],
         ),
