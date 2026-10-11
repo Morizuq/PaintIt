@@ -13,12 +13,15 @@ import 'package:paintit/features/canvas_engine/domain/commands/group_objects_com
 import 'package:paintit/features/canvas_engine/domain/commands/move_layer_hierarchy_command.dart';
 import 'package:paintit/features/canvas_engine/domain/commands/rename_group_command.dart';
 import 'package:paintit/features/canvas_engine/domain/commands/reorder_objects_command.dart';
+import 'package:paintit/features/canvas_engine/domain/commands/split_path_command.dart';
 import 'package:paintit/features/canvas_engine/domain/commands/ungroup_objects_command.dart';
 import 'package:paintit/features/canvas_engine/domain/models/canvas_clipboard.dart';
 import 'package:paintit/features/canvas_engine/domain/models/canvas_object.dart';
 import 'package:paintit/features/canvas_engine/domain/models/canvas_scene.dart';
 import 'package:paintit/features/canvas_engine/domain/models/canvas_viewport.dart';
 import 'package:paintit/features/canvas_engine/domain/models/layer_ordering_engine.dart';
+import 'package:paintit/features/canvas_engine/domain/models/path_subpath_engine.dart';
+import 'package:paintit/features/canvas_engine/domain/models/primitives/path_object.dart';
 import 'package:paintit/features/canvas_engine/domain/models/reference_image.dart';
 import 'package:paintit/features/canvas_engine/domain/repositories/canvas_scene_repository.dart';
 import 'package:paintit/features/canvas_engine/domain/tools/canvas_tool_context.dart';
@@ -167,6 +170,39 @@ class CanvasController extends Notifier<CanvasEngineState>
     );
     state = state.copyWith(
       statusNotice: 'Renamed group to "${trimmed.isEmpty ? 'Group' : trimmed}"',
+    );
+  }
+
+  /// Decomposes a compound [PathObject] into its constituent sub-path layers.
+  bool separatePathSubpaths(PathObject pathObj) {
+    final subparts = PathSubpathEngine.separateSubpaths(pathObj);
+    if (subparts.length <= 1) {
+      state = state.copyWith(
+        statusNotice: 'Vector path contains only a single continuous contour',
+      );
+      return false;
+    }
+
+    final String groupId = 'group_${DateTime.now().microsecondsSinceEpoch}';
+    executeCommand(
+      SplitPathCommand(
+        originalObject: pathObj,
+        newObjects: subparts,
+        groupId: groupId,
+      ),
+    );
+    state = state.copyWith(
+      statusNotice: 'Separated vector into ${subparts.length} distinct parts',
+    );
+    return true;
+  }
+
+  /// Toggles whether anchor nodes are explicitly drawn for vector paths in SelectTool.
+  void toggleShowPathNodesInSelectMode() {
+    final next = !state.showPathNodesInSelectMode;
+    state = state.copyWith(
+      showPathNodesInSelectMode: next,
+      statusNotice: next ? 'Vector nodes shown in Select mode' : 'Vector nodes hidden (clean view)',
     );
   }
 

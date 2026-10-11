@@ -16,6 +16,7 @@ import 'package:paintit/features/canvas_engine/domain/models/primitives/rectangl
 import 'package:paintit/features/canvas_engine/domain/models/transform_engine.dart';
 import 'package:paintit/features/canvas_engine/application/tool_controller.dart';
 import 'package:paintit/features/canvas_engine/domain/models/path_node_engine.dart';
+import 'package:paintit/features/canvas_engine/domain/models/path_subpath_engine.dart';
 import 'package:paintit/features/canvas_engine/domain/models/primitives/path_object.dart';
 import 'package:paintit/features/canvas_engine/domain/tools/path_edit_tool.dart';
 import 'package:paintit/features/canvas_engine/domain/tools/select_tool.dart';
@@ -934,6 +935,7 @@ class InspectorPanel extends ConsumerWidget {
       ],
       if (selected is PathObject && !isMulti) ...[
         () {
+          final engineState = ref.watch(canvasControllerProvider);
           final activeTool = ref.watch(toolControllerProvider);
           final bool isVectorMode =
               activeTool is PathEditTool &&
@@ -941,6 +943,8 @@ class InspectorPanel extends ConsumerWidget {
           final anchorCount = PathNodeEngine.extractNodes(
             selected,
           ).where((n) => n.isAnchor).length;
+          final subpathCount = PathSubpathEngine.countSubpaths(selected);
+          final isComplex = anchorCount > PathSubpathEngine.kMaxSelectModeAnchorThreshold;
 
           return Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -970,6 +974,41 @@ class InspectorPanel extends ConsumerWidget {
                 ],
               ),
               const SizedBox(height: 8),
+              if (subpathCount > 1) ...[
+                SizedBox(
+                  width: double.infinity,
+                  child: ElevatedButton.icon(
+                    icon: const Icon(
+                      Icons.call_split_rounded,
+                      size: 14,
+                      color: Colors.black,
+                    ),
+                    label: Text(
+                      'Separate Parts ($subpathCount parts)',
+                      style: const TextStyle(
+                        fontSize: 11,
+                        color: Colors.black,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFFB9FF66),
+                      foregroundColor: Colors.black,
+                      padding: const EdgeInsets.symmetric(
+                        vertical: 8,
+                        horizontal: 10,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                    ),
+                    onPressed: () {
+                      controller.separatePathSubpaths(selected);
+                    },
+                  ),
+                ),
+                const SizedBox(height: 6),
+              ],
               SizedBox(
                 width: double.infinity,
                 child: OutlinedButton.icon(
@@ -987,8 +1026,8 @@ class InspectorPanel extends ConsumerWidget {
                     style: TextStyle(
                       fontSize: 11,
                       color: isVectorMode
-                          ? const Color(0xFFB9FF66)
-                          : Colors.white,
+                        ? const Color(0xFFB9FF66)
+                        : Colors.white,
                       fontWeight: FontWeight.w600,
                     ),
                   ),
@@ -1021,6 +1060,65 @@ class InspectorPanel extends ConsumerWidget {
                   },
                 ),
               ),
+              if (isComplex && !isVectorMode) ...[
+                const SizedBox(height: 6),
+                InkWell(
+                  onTap: () => controller.toggleShowPathNodesInSelectMode(),
+                  borderRadius: BorderRadius.circular(6),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 5,
+                    ),
+                    decoration: BoxDecoration(
+                      color: const Color(0x0C808080),
+                      borderRadius: BorderRadius.circular(6),
+                      border: Border.all(
+                        color: const Color(0x1F808080),
+                        width: 1,
+                      ),
+                    ),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Row(
+                          children: [
+                            Icon(
+                              engineState.showPathNodesInSelectMode
+                                  ? Icons.visibility_rounded
+                                  : Icons.visibility_off_rounded,
+                              size: 12,
+                              color: engineState.showPathNodesInSelectMode
+                                  ? const Color(0xFFB9FF66)
+                                  : Colors.grey,
+                            ),
+                            const SizedBox(width: 6),
+                            Text(
+                              engineState.showPathNodesInSelectMode
+                                  ? 'Anchors Visible'
+                                  : 'Clean View (Anchors hidden)',
+                              style: TextStyle(
+                                fontSize: 10,
+                                color: engineState.showPathNodesInSelectMode
+                                    ? const Color(0xFFB9FF66)
+                                    : Colors.grey,
+                              ),
+                            ),
+                          ],
+                        ),
+                        Text(
+                          engineState.showPathNodesInSelectMode ? 'Hide' : 'Show',
+                          style: const TextStyle(
+                            fontSize: 10,
+                            fontWeight: FontWeight.w600,
+                            color: Colors.white70,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
               const SizedBox(height: 6),
               Row(
                 children: [

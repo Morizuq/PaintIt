@@ -367,6 +367,7 @@ class _CanvasWorkbenchState extends ConsumerState<CanvasWorkbench> {
                         marqueeRect: engineState.marqueeRect,
                         selectionColor: selectionColor,
                         activeTool: activeTool,
+                        showPathNodes: engineState.showPathNodesInSelectMode,
                       ),
                     ),
                   ),

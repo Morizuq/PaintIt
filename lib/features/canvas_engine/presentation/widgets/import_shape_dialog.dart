@@ -8,7 +8,10 @@ import 'package:paintit/features/canvas_engine/application/canvas_svg_picker.dar
 import 'package:paintit/features/canvas_engine/application/preset_shapes.dart';
 import 'package:paintit/features/canvas_engine/application/svg_path_parser.dart';
 import 'package:paintit/features/canvas_engine/domain/commands/add_object_command.dart';
+import 'package:paintit/features/canvas_engine/domain/commands/add_objects_command.dart';
+import 'package:paintit/features/canvas_engine/domain/commands/group_objects_command.dart';
 import 'package:paintit/features/canvas_engine/domain/models/paint_config.dart';
+import 'package:paintit/features/canvas_engine/domain/models/path_subpath_engine.dart';
 import 'package:paintit/features/canvas_engine/domain/models/primitives/path_object.dart';
 import 'package:paintit/shared/design_system/widgets/universal_color_picker.dart';
 
@@ -111,27 +114,114 @@ class _ImportShapeDialogState extends ConsumerState<ImportShapeDialog>
       -scene.viewport.position.dy / zoom + 300.0 / zoom,
     );
 
-    // Normalize path to 140x140 size centered at the calculated world position
-    final Path normalized = SvgPathParser.normalizePath(
-      _currentPreviewPath!,
-      targetSize: const Size(140, 140),
-      targetCenter: worldCenter,
+    final List<PathObject> rawParts = [];
+
+    if (_tabController.index == 1) {
+      final text = _svgTextController.text.trim();
+      final discretePaths = SvgPathParser.extractDiscretePathData(text);
+      for (int i = 0; i < discretePaths.length; i++) {
+        final parsed = SvgPathParser.parseWithCommands(discretePaths[i]);
+        final temp = PathObject(
+          id: 'temp_$i',
+          position: parsed.path.getBounds().topLeft,
+          path: parsed.path,
+          commands: parsed.commands.isNotEmpty ? parsed.commands : null,
+          paintConfig: PaintConfig(
+            color: _selectedColor,
+            paintingStyle: _paintingStyle,
+            strokeWidth: _strokeWidth,
+          ),
+        );
+        final separated = PathSubpathEngine.separateSubpaths(temp);
+        rawParts.addAll(separated);
+      }
+    } else {
+      final temp = PathObject(
+        id: 'temp_preset',
+        position: _currentPreviewPath!.getBounds().topLeft,
+        path: _currentPreviewPath!,
+        paintConfig: PaintConfig(
+          color: _selectedColor,
+          paintingStyle: _paintingStyle,
+          strokeWidth: _strokeWidth,
+        ),
+      );
+      final separated = PathSubpathEngine.separateSubpaths(temp);
+      rawParts.addAll(separated);
+    }
+
+    if (rawParts.isEmpty) return;
+
+    // Calculate unified collective bounding box across all parts
+    Rect? collectiveBounds;
+    for (final p in rawParts) {
+      collectiveBounds = collectiveBounds == null
+          ? p.bounds
+          : collectiveBounds.expandToInclude(p.bounds);
+    }
+    if (collectiveBounds == null ||
+        collectiveBounds.width <= 0 ||
+        collectiveBounds.height <= 0) {
+      return;
+    }
+
+    final Rect nonNullBounds = collectiveBounds;
+    const Size targetSize = Size(160, 160);
+    final double scaleX = targetSize.width / nonNullBounds.width;
+    final double scaleY = targetSize.height / nonNullBounds.height;
+    final double scale = math.min(scaleX, scaleY);
+    final double tx = worldCenter.dx - (nonNullBounds.width * scale) / 2.0;
+    final double ty = worldCenter.dy - (nonNullBounds.height * scale) / 2.0;
+
+    Offset mapPt(Offset o) => Offset(
+      (o.dx - nonNullBounds.left) * scale + tx,
+      (o.dy - nonNullBounds.top) * scale + ty,
     );
 
-    final String id = 'shape_${DateTime.now().millisecondsSinceEpoch % 10000}';
-    final pathObject = PathObject(
-      id: id,
-      position: normalized.getBounds().topLeft,
-      path: normalized,
-      paintConfig: PaintConfig(
-        color: _selectedColor,
-        paintingStyle: _paintingStyle,
-        strokeWidth: _strokeWidth,
-      ),
-    );
+    final Matrix4 matrix = Matrix4.translationValues(tx, ty, 0.0)
+      ..multiply(Matrix4.diagonal3Values(scale, scale, 1.0))
+      ..multiply(Matrix4.translationValues(-nonNullBounds.left, -nonNullBounds.top, 0.0));
 
-    controller.executeCommand(AddObjectCommand(object: pathObject));
-    controller.setSelectedIds({id});
+    final int timestamp = DateTime.now().millisecondsSinceEpoch % 10000;
+    final List<PathObject> finalParts = [];
+
+    for (int i = 0; i < rawParts.length; i++) {
+      final part = rawParts[i];
+      final transformedPath = part.path.transform(matrix.storage);
+      final transformedCmds =
+          part.commands?.map((c) => c.mapPoints(mapPt)).toList();
+      final String partId = rawParts.length == 1
+          ? 'shape_$timestamp'
+          : 'shape_${timestamp}_part_${i + 1}';
+
+      finalParts.add(
+        PathObject(
+          id: partId,
+          position: transformedPath.getBounds().topLeft,
+          path: transformedPath,
+          commands: transformedCmds,
+          paintConfig: PaintConfig(
+            color: _selectedColor,
+            paintingStyle: _paintingStyle,
+            strokeWidth: _strokeWidth,
+          ),
+        ),
+      );
+    }
+
+    if (finalParts.length > 1) {
+      final String groupId = 'group_${DateTime.now().microsecondsSinceEpoch}';
+      final Set<String> memberIds = {for (final p in finalParts) p.id};
+
+      controller.executeCommand(AddObjectsCommand(addedObjects: finalParts));
+      controller.executeCommand(
+        GroupObjectsCommand(groupId: groupId, memberIds: memberIds),
+      );
+      controller.setSelectedIds(memberIds);
+    } else {
+      controller.executeCommand(AddObjectCommand(object: finalParts.first));
+      controller.setSelectedIds({finalParts.first.id});
+    }
 
     Navigator.of(context).pop();
   }

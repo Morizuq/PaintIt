@@ -9,6 +9,7 @@ import 'package:paintit/features/canvas_engine/domain/models/canvas_object.dart'
 import 'package:paintit/features/canvas_engine/domain/models/canvas_scene.dart';
 import 'package:paintit/features/canvas_engine/domain/models/path_node.dart';
 import 'package:paintit/features/canvas_engine/domain/models/path_node_engine.dart';
+import 'package:paintit/features/canvas_engine/domain/models/path_subpath_engine.dart';
 import 'package:paintit/features/canvas_engine/domain/models/primitives/path_object.dart';
 import 'package:paintit/features/canvas_engine/domain/models/resize_handle.dart';
 import 'package:paintit/features/canvas_engine/domain/models/shape_resizer.dart';
@@ -81,19 +82,23 @@ class SelectTool implements CanvasTool {
         final double zoom = scene.viewport.zoomScale.clamp(0.05, 20.0);
         final double handleHitRadius = 14.0 / zoom;
 
-        // Check if user clicked an anchor node on a PathObject
+        // Check if user clicked an anchor node on a PathObject (only on simple primitives <= 8 anchors
+        // to prevent node hijacking and clutter on complex imported vector paths)
         if (selected is PathObject) {
           final nodes = PathNodeEngine.extractNodes(selected);
-          final hitNode = PathNodeEngine.hitTestNode(
-            nodes,
-            worldPoint,
-            handleHitRadius,
-          );
-          if (hitNode != null) {
-            _activeNode = hitNode;
-            _initialNodeObject = selected;
-            _currentNodeDraft = selected;
-            return;
+          final anchorCount = nodes.where((n) => n.isAnchor).length;
+          if (anchorCount <= PathSubpathEngine.kMaxSelectModeAnchorThreshold) {
+            final hitNode = PathNodeEngine.hitTestNode(
+              nodes,
+              worldPoint,
+              handleHitRadius,
+            );
+            if (hitNode != null) {
+              _activeNode = hitNode;
+              _initialNodeObject = selected;
+              _currentNodeDraft = selected;
+              return;
+            }
           }
         }
 
@@ -152,12 +157,13 @@ class SelectTool implements CanvasTool {
 
     // 2. Check for object hit
     final CanvasObject? hit = scene.findTopmostObjectAt(worldPoint);
-    final bool isAdditive = _isAdditiveModifierPressed();
+    final bool isShift = _isShiftPressed();
+    final bool isDirectSelect = _isDirectSelectPressed();
 
     if (hit != null) {
       final Set<String> groupMembers = scene.getGroupMembers(hit.id);
-      if (isAdditive) {
-        // Shift/Cmd/Ctrl-click: toggle membership of the clicked object or its entire group
+      if (isShift) {
+        // Shift-click: toggle membership of the clicked object or its entire group
         final updatedIds = Set<String>.from(scene.selectedIds);
         if (updatedIds.contains(hit.id)) {
           updatedIds.removeAll(groupMembers);
@@ -165,10 +171,25 @@ class SelectTool implements CanvasTool {
           updatedIds.addAll(groupMembers);
         }
         context.setSelectedIds(updatedIds);
+      } else if (isDirectSelect) {
+        // Cmd/Ctrl-click: directly select the child object, bypassing the group
+        context.setSelectedIds({hit.id});
       } else {
-        // Standard click: if clicking an unselected object/group, select the entire group!
-        // If clicking an object that is ALREADY part of the current selection, preserve the selection!
-        if (!scene.selectedIds.contains(hit.id)) {
+        // Standard click:
+        // 1. If clicking an object in an ALREADY selected persistent group,
+        //    drill down to select only that individual child object.
+        // 2. If clicking an object that is NOT currently selected, select it
+        //    (or its entire group if it belongs to a persistent group).
+        // 3. If clicking an already selected object in an ad-hoc multi-selection,
+        //    retain the multi-selection so dragging moves all items together.
+        final bool isEntirePersistentGroupSelected =
+            scene.isGrouped(hit.id) &&
+            groupMembers.length > 1 &&
+            scene.selectedIds.containsAll(groupMembers);
+
+        if (isEntirePersistentGroupSelected) {
+          context.setSelectedIds({hit.id});
+        } else if (!scene.selectedIds.contains(hit.id)) {
           context.setSelectedIds(groupMembers);
         }
       }
@@ -181,7 +202,7 @@ class SelectTool implements CanvasTool {
       };
     } else {
       // Clicked on empty canvas
-      if (!isAdditive) {
+      if (!isShift && !isDirectSelect) {
         context.setSelectedIds({});
       }
       _initialPositions = null;
@@ -460,14 +481,22 @@ class SelectTool implements CanvasTool {
     _lastEffectiveDelta = null;
   }
 
-  bool _isAdditiveModifierPressed() {
+  bool _isShiftPressed() {
     try {
       final kb = HardwareKeyboard.instance;
       return kb.isShiftPressed ||
-          kb.isMetaPressed ||
-          kb.isControlPressed ||
           kb.isLogicalKeyPressed(LogicalKeyboardKey.shiftLeft) ||
-          kb.isLogicalKeyPressed(LogicalKeyboardKey.shiftRight) ||
+          kb.isLogicalKeyPressed(LogicalKeyboardKey.shiftRight);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  bool _isDirectSelectPressed() {
+    try {
+      final kb = HardwareKeyboard.instance;
+      return kb.isMetaPressed ||
+          kb.isControlPressed ||
           kb.isLogicalKeyPressed(LogicalKeyboardKey.metaLeft) ||
           kb.isLogicalKeyPressed(LogicalKeyboardKey.metaRight) ||
           kb.isLogicalKeyPressed(LogicalKeyboardKey.controlLeft) ||

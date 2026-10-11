@@ -39,6 +39,10 @@ class CanvasEngineState {
   /// Optional lightweight transient status notice shown to the user (e.g. shortcut feedback).
   final String? statusNotice;
 
+  /// Whether vector anchor nodes are explicitly visible during standard [SelectTool] selection.
+  /// Defaults to false to prevent overwhelming node clutter on complex imported vector artwork.
+  final bool showPathNodesInSelectMode;
+
   const CanvasEngineState({
     this.scene = const CanvasScene(objects: []),
     this.draftObjects,
@@ -46,6 +50,7 @@ class CanvasEngineState {
     this.marqueeRect,
     this.referenceImage,
     this.statusNotice,
+    this.showPathNodesInSelectMode = false,
     this.canUndo = false,
     this.canRedo = false,
     this.undoCount = 0,
@@ -67,6 +72,7 @@ class CanvasEngineState {
     bool clearReferenceImage = false,
     String? statusNotice,
     bool clearStatusNotice = false,
+    bool? showPathNodesInSelectMode,
     bool? canUndo,
     bool? canRedo,
     int? undoCount,
@@ -91,6 +97,8 @@ class CanvasEngineState {
           ? null
           : (referenceImage ?? this.referenceImage),
       statusNotice: clearStatusNotice ? null : (statusNotice ?? this.statusNotice),
+      showPathNodesInSelectMode:
+          showPathNodesInSelectMode ?? this.showPathNodesInSelectMode,
       canUndo: canUndo ?? this.canUndo,
       canRedo: canRedo ?? this.canRedo,
       undoCount: undoCount ?? this.undoCount,
@@ -107,6 +115,7 @@ class CanvasEngineState {
         other.marqueeRect == marqueeRect &&
         other.referenceImage == referenceImage &&
         other.statusNotice == statusNotice &&
+        other.showPathNodesInSelectMode == showPathNodesInSelectMode &&
         other.canUndo == canUndo &&
         other.canRedo == canRedo &&
         other.undoCount == undoCount &&
@@ -120,6 +129,7 @@ class CanvasEngineState {
         marqueeRect,
         referenceImage,
         statusNotice,
+        showPathNodesInSelectMode,
         canUndo,
         canRedo,
         undoCount,

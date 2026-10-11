@@ -5,8 +5,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:paintit/features/canvas_engine/application/canvas_controller.dart';
 import 'package:paintit/features/canvas_engine/application/tool_controller.dart';
+import 'package:paintit/features/canvas_engine/domain/models/primitives/path_object.dart';
 import 'package:paintit/features/canvas_engine/domain/tools/canvas_tool.dart';
 import 'package:paintit/features/canvas_engine/domain/tools/hand_tool.dart';
+import 'package:paintit/features/canvas_engine/domain/tools/path_edit_tool.dart';
 import 'package:paintit/features/canvas_engine/domain/tools/select_tool.dart';
 
 /// Transparent interaction layer that normalizes raw pointer events from screen space
@@ -22,6 +24,8 @@ class GestureSurface extends ConsumerStatefulWidget {
 class _GestureSurfaceState extends ConsumerState<GestureSurface> {
   Offset? _lastPanScreenPoint;
   bool _isSpacePressed = false;
+  DateTime? _lastPointerDownTime;
+  Offset? _lastPointerDownWorldPoint;
 
   @override
   void initState() {
@@ -88,6 +92,40 @@ class _GestureSurfaceState extends ConsumerState<GestureSurface> {
           }
 
           final Offset worldPoint = viewport.screenToWorld(event.localPosition);
+          final now = DateTime.now();
+
+          // Double-click detection:
+          // 1. If double-clicking a member of an already selected group/multi-selection,
+          //    drill down to select ONLY that child object.
+          // 2. If double-clicking an already isolated PathObject, enter PathEditTool.
+          if (activeTool is SelectTool &&
+              _lastPointerDownTime != null &&
+              _lastPointerDownWorldPoint != null &&
+              now.difference(_lastPointerDownTime!).inMilliseconds <= 350 &&
+              (worldPoint - _lastPointerDownWorldPoint!).distance <= 8.0) {
+            final hit = controller.currentScene.findTopmostObjectAt(worldPoint);
+            if (hit != null) {
+              final bool isGroupSelected =
+                  controller.currentScene.selectedIds.length > 1 &&
+                  controller.currentScene.selectedIds.contains(hit.id);
+              if (isGroupSelected) {
+                controller.setSelectedIds({hit.id});
+                _lastPointerDownTime = null;
+                _lastPointerDownWorldPoint = null;
+                return;
+              } else if (hit is PathObject) {
+                ref
+                    .read(toolControllerProvider.notifier)
+                    .setTool(PathEditTool(targetObjectId: hit.id));
+                _lastPointerDownTime = null;
+                _lastPointerDownWorldPoint = null;
+                return;
+              }
+            }
+          }
+
+          _lastPointerDownTime = now;
+          _lastPointerDownWorldPoint = worldPoint;
           activeTool.onPointerDown(worldPoint, controller);
         },
         onPointerMove: (event) {

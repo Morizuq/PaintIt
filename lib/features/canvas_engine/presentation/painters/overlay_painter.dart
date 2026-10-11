@@ -8,6 +8,7 @@ import 'package:paintit/features/canvas_engine/domain/models/canvas_object.dart'
 import 'package:paintit/features/canvas_engine/domain/models/canvas_scene.dart';
 import 'package:paintit/features/canvas_engine/domain/models/path_node.dart';
 import 'package:paintit/features/canvas_engine/domain/models/path_node_engine.dart';
+import 'package:paintit/features/canvas_engine/domain/models/path_subpath_engine.dart';
 import 'package:paintit/features/canvas_engine/domain/models/primitives/path_object.dart';
 import 'package:paintit/features/canvas_engine/domain/tools/canvas_tool.dart';
 import 'package:paintit/features/canvas_engine/domain/tools/path_edit_tool.dart';
@@ -22,6 +23,7 @@ class OverlayPainter extends CustomPainter {
   final Rect? marqueeRect;
   final Color selectionColor;
   final CanvasTool? activeTool;
+  final bool showPathNodes;
 
   const OverlayPainter({
     required this.scene,
@@ -30,6 +32,7 @@ class OverlayPainter extends CustomPainter {
     this.marqueeRect,
     this.selectionColor = const Color(0xFFB9FF66),
     this.activeTool,
+    this.showPathNodes = false,
   });
 
   @override
@@ -173,8 +176,14 @@ class OverlayPainter extends CustomPainter {
             canvas.drawCircle(rotateKnob, handleRadius, handleStroke);
 
             // If the selected object is a PathObject, render its anchor nodes along the curve
+            // only when explicitly enabled or for simple shapes (<= 8 anchors) to prevent visual clutter
             if (targetObj is PathObject) {
-              _paintPathAnchorNodes(canvas, targetObj);
+              final nodes = PathNodeEngine.extractNodes(targetObj);
+              final anchorCount = nodes.where((n) => n.isAnchor).length;
+              if (showPathNodes ||
+                  anchorCount <= PathSubpathEngine.kMaxSelectModeAnchorThreshold) {
+                _paintPathAnchorNodes(canvas, targetObj);
+              }
             }
           }
         }
@@ -464,6 +473,7 @@ class OverlayPainter extends CustomPainter {
         !listEquals(oldDelegate.draftObjects, draftObjects) ||
         oldDelegate.marqueeRect != marqueeRect ||
         oldDelegate.selectionColor != selectionColor ||
-        oldDelegate.activeTool != activeTool;
+        oldDelegate.activeTool != activeTool ||
+        oldDelegate.showPathNodes != showPathNodes;
   }
 }
