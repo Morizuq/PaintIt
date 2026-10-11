@@ -79,6 +79,7 @@ class _ImageUploadModalState extends ConsumerState<ImageUploadModal>
   VectorExportFormat _exportFormat = VectorExportFormat.fullWidget;
   bool _isProcessing = false;
   String? _errorMessage;
+  String _processingStage = 'Extracting vector paths…';
   String? _cachedVectorCode;
   String? _cachedCodeKey;
 
@@ -193,9 +194,10 @@ class _ImageUploadModalState extends ConsumerState<ImageUploadModal>
       _tracedPath = null;
       _tracedLayers = [];
       _tracedCommands = [];
+      _processingStage = 'Analyzing colors & removing background…';
     });
 
-    // Yield frame so the loading spinners and overlays paint immediately before compute isolate runs
+    // Yield frame so the loading spinners and overlays paint immediately before isolate runs
     await Future<void>.delayed(const Duration(milliseconds: 32));
 
     try {
@@ -203,38 +205,31 @@ class _ImageUploadModalState extends ConsumerState<ImageUploadModal>
           ? _cropRect
           : const Rect.fromLTWH(0, 0, 1, 1);
 
-      final (ui.Image, TracedVectorResult) result =
-          await Future.wait([
-            ImageContourTracer.buildRemovedBgImage(
-              _decodedImage!,
-              tolerance: _tolerance,
-              invert: _invert,
-              hollowInteriorHoles: _hollowInteriorHoles,
-              cropRect: activeCrop,
-            ),
-            ImageContourTracer.traceVector(
-              _decodedImage!,
-              tolerance: _tolerance,
-              simplificationTolerance: _simplification,
-              invert: _invert,
-              hollowInteriorHoles: _hollowInteriorHoles,
-              cropRect: activeCrop,
-            ),
-          ]).then(
-            (results) =>
-                (results[0] as ui.Image, results[1] as TracedVectorResult),
+      final TraceAndRemoveBgResult result =
+          await ImageContourTracer.traceAndRemoveBg(
+            _decodedImage!,
+            tolerance: _tolerance,
+            simplificationTolerance: _simplification,
+            invert: _invert,
+            hollowInteriorHoles: _hollowInteriorHoles,
+            cropRect: activeCrop,
+            onProgress: (stage) {
+              if (mounted) {
+                setState(() => _processingStage = stage);
+              }
+            },
           );
 
       if (mounted) {
         setState(() {
-          _removedBgImage = result.$1;
-          _tracedPath = result.$2.path;
-          _tracedLayers = result.$2.layers;
-          _tracedCommands = result.$2.commands;
-          _dominantColor = result.$2.dominantColor;
-          _vectorColor = result.$2.dominantColor;
-          _vertexCount = result.$2.vertexCount;
-          _contourCount = result.$2.contourCount;
+          _removedBgImage = result.removedBgImage;
+          _tracedPath = result.vectorResult.path;
+          _tracedLayers = result.vectorResult.layers;
+          _tracedCommands = result.vectorResult.commands;
+          _dominantColor = result.vectorResult.dominantColor;
+          _vectorColor = result.vectorResult.dominantColor;
+          _vertexCount = result.vectorResult.vertexCount;
+          _contourCount = result.vectorResult.contourCount;
           _isProcessing = false;
         });
       }
@@ -1280,18 +1275,18 @@ class _ImageUploadModalState extends ConsumerState<ImageUploadModal>
               Positioned.fill(
                 child: Container(
                   color: Colors.black.withValues(alpha: 0.4),
-                  child: const Center(
+                  child: Center(
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        CircularProgressIndicator(
+                        const CircularProgressIndicator(
                           strokeWidth: 2,
                           color: Color(0xFFB9FF66),
                         ),
-                        SizedBox(height: 10),
+                        const SizedBox(height: 10),
                         Text(
-                          'Extracting vector paths…',
-                          style: TextStyle(fontSize: 11, color: Colors.white70),
+                          _processingStage,
+                          style: const TextStyle(fontSize: 11, color: Colors.white70),
                         ),
                       ],
                     ),

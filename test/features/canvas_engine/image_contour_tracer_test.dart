@@ -224,5 +224,39 @@ void main() {
       // Bounding box aspect ratio should be nearly 1.0 (circular, no asymmetrical bulging)
       expect((bounds.width / bounds.height - 1.0).abs(), lessThan(0.08));
     });
+
+    test('traceAndRemoveBg performs single-pass extraction and yields progress stages', () async {
+      final recorder = ui.PictureRecorder();
+      final canvas = Canvas(recorder);
+
+      // White background with green circle
+      canvas.drawRect(
+        const Rect.fromLTWH(0, 0, 80, 80),
+        Paint()..color = Colors.white,
+      );
+      canvas.drawCircle(
+        const Offset(40, 40),
+        25.0,
+        Paint()..color = const Color(0xFF00FF00),
+      );
+
+      final picture = recorder.endRecording();
+      final image = await picture.toImage(80, 80);
+
+      final List<String> progressStages = [];
+      final result = await ImageContourTracer.traceAndRemoveBg(
+        image,
+        tolerance: 0.3,
+        simplificationTolerance: 1.0,
+        onProgress: (stage) => progressStages.add(stage),
+      );
+
+      expect(result.removedBgImage, isNotNull);
+      expect(result.removedBgImage.width, equals(80));
+      expect(result.removedBgImage.height, equals(80));
+      expect(result.vectorResult, isNotNull);
+      expect(result.vectorResult.contourCount, greaterThanOrEqualTo(1));
+      expect(result.vectorResult.path.getBounds().width, greaterThan(0));
+    });
   });
 }

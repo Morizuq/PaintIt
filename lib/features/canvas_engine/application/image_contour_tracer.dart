@@ -2,7 +2,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
-import 'package:flutter/foundation.dart' show compute;
+import 'package:flutter/foundation.dart' show compute, kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:paintit/features/canvas_engine/domain/models/path_command.dart';
 
@@ -24,7 +24,8 @@ import 'package:paintit/features/canvas_engine/domain/models/path_command.dart';
 ///    stay sharp, curves become a handful of cubics, straight runs become lines.
 /// 5. Output is an explicit [PathCommand] list (exact, exportable) plus a Path.
 ///
-/// Heavy work runs through [compute], so the UI isolate is not blocked.
+/// Heavy work runs through [compute] on native platforms and cooperative
+/// frame-yielding on web platforms, so the UI isolate is never blocked.
 
 /// An independently extracted colour layer.
 class TracedColorLayer {
@@ -65,10 +66,133 @@ class TracedVectorResult {
   });
 }
 
+/// Unified result containing both the transparent background image and vector result.
+class TraceAndRemoveBgResult {
+  final ui.Image removedBgImage;
+  final TracedVectorResult vectorResult;
+
+  const TraceAndRemoveBgResult({
+    required this.removedBgImage,
+    required this.vectorResult,
+  });
+}
+
 class ImageContourTracer {
   const ImageContourTracer._();
 
   // ── Public API ─────────────────────────────────────────────────────────────
+
+  /// Single-pass extraction that computes both background removal and vector
+  /// tracing without duplicating palette extraction, classification, or image copies.
+  ///
+  /// On native platforms, heavy computation runs entirely within a background
+  /// isolate via [compute]. On web platforms, cooperative micro-yielding allows
+  /// the UI thread and loading indicators to animate smoothly without freezing.
+  static Future<TraceAndRemoveBgResult> traceAndRemoveBg(
+    ui.Image image, {
+    double tolerance = 0.30,
+    double simplificationTolerance = 0.25,
+    double cornerDegrees = 35.0,
+    bool invert = false,
+    bool hollowInteriorHoles = true,
+    Rect? cropRect,
+    void Function(String stage)? onProgress,
+  }) async {
+    final ui.Image workImage = cropRect != null
+        ? await _cropImage(image, cropRect)
+        : image;
+
+    final ByteData? byteData = await workImage.toByteData(
+      format: ui.ImageByteFormat.rawRgba,
+    );
+    final Size size = Size(
+      workImage.width.toDouble(),
+      workImage.height.toDouble(),
+    );
+    if (byteData == null) {
+      return TraceAndRemoveBgResult(
+        removedBgImage: workImage,
+        vectorResult: TracedVectorResult(
+          path: Path(),
+          dominantColor: const Color(0xFFEA3338),
+          sourceSize: size,
+          contourCount: 0,
+          vertexCount: 0,
+        ),
+      );
+    }
+
+    final _CombinedTraceArgs args = _CombinedTraceArgs(
+      px: byteData.buffer.asUint8List(),
+      w: workImage.width,
+      h: workImage.height,
+      tolerance: tolerance,
+      fitTolerance: math.max(0.02, simplificationTolerance),
+      cornerDegrees: cornerDegrees,
+      invert: invert,
+      hollow: hollowInteriorHoles,
+    );
+
+    final _CombinedTraceRaw raw = kIsWeb
+        ? await _combinedTraceCoreWeb(args, onProgress: onProgress)
+        : await compute(_combinedTraceCore, args);
+
+    final ui.ImmutableBuffer buf =
+        await ui.ImmutableBuffer.fromUint8List(raw.removedBgBytes);
+    final ui.ImageDescriptor desc = ui.ImageDescriptor.raw(
+      buf,
+      width: workImage.width,
+      height: workImage.height,
+      pixelFormat: ui.PixelFormat.rgba8888,
+    );
+    final ui.Codec codec = await desc.instantiateCodec();
+    final ui.FrameInfo frame = await codec.getNextFrame();
+    final ui.Image removedBgImage = frame.image;
+
+    final List<TracedColorLayer> layers = [
+      for (final _RawLayer l in raw.rawTrace.layers)
+        TracedColorLayer(
+          path: PathCommands.toPath(l.commands),
+          color: Color(l.argb),
+          contourCount: l.contours,
+          vertexCount: l.vertices,
+          commands: l.commands,
+        ),
+    ];
+
+    TracedVectorResult vectorResult;
+    if (layers.isEmpty) {
+      vectorResult = TracedVectorResult(
+        path: Path(),
+        dominantColor: Color(raw.rawTrace.dominantArgb),
+        sourceSize: size,
+        contourCount: 0,
+        vertexCount: 0,
+      );
+    } else {
+      final List<PathCommand> allCommands = [
+        for (final TracedColorLayer l in layers) ...l.commands,
+      ];
+      final Path combined = Path()..fillType = PathFillType.evenOdd;
+      for (final TracedColorLayer l in layers) {
+        combined.addPath(l.path, Offset.zero);
+      }
+      vectorResult = TracedVectorResult(
+        path: combined,
+        dominantColor: Color(raw.rawTrace.dominantArgb),
+        sourceSize: size,
+        contourCount: layers.fold(0, (a, l) => a + l.contourCount),
+        vertexCount: layers.fold(0, (a, l) => a + l.vertexCount),
+        layers: layers.length > 1 ? layers : const [],
+        commands: allCommands,
+      );
+    }
+
+    return TraceAndRemoveBgResult(
+      removedBgImage: removedBgImage,
+      vectorResult: vectorResult,
+    );
+  }
 
   /// [tolerance]: how far apart (fraction of max RGB distance) two colours must
   /// be to count as different palette entries. Higher = more colours merge
@@ -107,19 +231,32 @@ class ImageContourTracer {
       );
     }
 
-    final _RawTrace raw = await compute(
-      _traceCore,
-      _TraceArgs(
-        px: byteData.buffer.asUint8List(),
-        w: workImage.width,
-        h: workImage.height,
-        tolerance: tolerance,
-        fitTolerance: math.max(0.02, simplificationTolerance),
-        cornerDegrees: cornerDegrees,
-        invert: invert,
-        hollow: hollowInteriorHoles,
-      ),
-    );
+    final _RawTrace raw = kIsWeb
+        ? (await _combinedTraceCoreWeb(
+            _CombinedTraceArgs(
+              px: byteData.buffer.asUint8List(),
+              w: workImage.width,
+              h: workImage.height,
+              tolerance: tolerance,
+              fitTolerance: math.max(0.02, simplificationTolerance),
+              cornerDegrees: cornerDegrees,
+              invert: invert,
+              hollow: hollowInteriorHoles,
+            ),
+          )).rawTrace
+        : await compute(
+            _traceCore,
+            _TraceArgs(
+              px: byteData.buffer.asUint8List(),
+              w: workImage.width,
+              h: workImage.height,
+              tolerance: tolerance,
+              fitTolerance: math.max(0.02, simplificationTolerance),
+              cornerDegrees: cornerDegrees,
+              invert: invert,
+              hollow: hollowInteriorHoles,
+            ),
+          );
 
     final List<TracedColorLayer> layers = [
       for (final _RawLayer l in raw.layers)
@@ -202,17 +339,28 @@ class ImageContourTracer {
     final int h = workImage.height;
     final Uint8List px = byteData.buffer.asUint8List();
 
-    final Uint8List out = await compute(
-      _removeBgCore,
-      _RemoveBgArgs(
-        px: px,
-        w: w,
-        h: h,
-        tolerance: tolerance,
-        invert: invert,
-        hollow: hollowInteriorHoles,
-      ),
-    );
+    final Uint8List out = kIsWeb
+        ? _removeBgCore(
+            _RemoveBgArgs(
+              px: px,
+              w: w,
+              h: h,
+              tolerance: tolerance,
+              invert: invert,
+              hollow: hollowInteriorHoles,
+            ),
+          )
+        : await compute(
+            _removeBgCore,
+            _RemoveBgArgs(
+              px: px,
+              w: w,
+              h: h,
+              tolerance: tolerance,
+              invert: invert,
+              hollow: hollowInteriorHoles,
+            ),
+          );
 
     final ui.ImmutableBuffer buf = await ui.ImmutableBuffer.fromUint8List(out);
     final ui.ImageDescriptor desc = ui.ImageDescriptor.raw(
@@ -306,28 +454,63 @@ class _RemoveBgArgs {
   });
 }
 
-Uint8List _removeBgCore(_RemoveBgArgs args) {
-  final int w = args.w;
-  final int h = args.h;
-  final Uint8List px = args.px;
-  final bool hasAlpha = _hasAlpha(px, w * h);
-  final _Palette pal = _buildPalette(px, w, h, args.tolerance, hasAlpha);
-  if (pal.fg.isEmpty) return px;
+class _CombinedTraceArgs {
+  final Uint8List px;
+  final int w;
+  final int h;
+  final double tolerance;
+  final double fitTolerance;
+  final double cornerDegrees;
+  final bool invert;
+  final bool hollow;
 
+  const _CombinedTraceArgs({
+    required this.px,
+    required this.w,
+    required this.h,
+    required this.tolerance,
+    required this.fitTolerance,
+    required this.cornerDegrees,
+    required this.invert,
+    required this.hollow,
+  });
+}
+
+class _CombinedTraceRaw {
+  final Uint8List removedBgBytes;
+  final _RawTrace rawTrace;
+
+  const _CombinedTraceRaw({
+    required this.removedBgBytes,
+    required this.rawTrace,
+  });
+}
+
+Uint8List _buildRemovedBgBytes(
+  Uint8List px,
+  int w,
+  int h,
+  _Palette pal,
+  double radius,
+  bool hasAlpha,
+  bool invert,
+  bool hollow,
+) {
+  if (pal.fg.isEmpty) return px;
   final Uint8List labels = _classify(
     px,
     w,
     h,
     1,
     pal,
-    args.tolerance * 441.67 * 0.5,
+    radius,
     hasAlpha,
   );
-  if (!args.invert && !args.hollow) _fillInterior(labels, w, h);
+  if (!invert && !hollow) _fillInterior(labels, w, h);
 
   final Uint8List out = Uint8List(w * h * 4);
   for (int i = 0; i < w * h; i++) {
-    final bool fg = args.invert ? labels[i] == 0 : labels[i] != 0;
+    final bool fg = invert ? labels[i] == 0 : labels[i] != 0;
     if (fg) {
       out[i * 4] = px[i * 4];
       out[i * 4 + 1] = px[i * 4 + 1];
@@ -336,6 +519,337 @@ Uint8List _removeBgCore(_RemoveBgArgs args) {
     }
   }
   return out;
+}
+
+Uint8List _removeBgCore(_RemoveBgArgs args) {
+  final int w = args.w;
+  final int h = args.h;
+  final Uint8List px = args.px;
+  final bool hasAlpha = _hasAlpha(px, w * h);
+  final _Palette pal = _buildPalette(px, w, h, args.tolerance, hasAlpha);
+  return _buildRemovedBgBytes(
+    px,
+    w,
+    h,
+    pal,
+    args.tolerance * 441.67 * 0.5,
+    hasAlpha,
+    args.invert,
+    args.hollow,
+  );
+}
+
+_CombinedTraceRaw _combinedTraceCore(_CombinedTraceArgs a) {
+  final int w = a.w;
+  final int h = a.h;
+  final Uint8List px = a.px;
+
+  final bool hasAlpha = _hasAlpha(px, w * h);
+  final _Palette pal = _buildPalette(px, w, h, a.tolerance, hasAlpha);
+  if (pal.fg.isEmpty) {
+    return _CombinedTraceRaw(
+      removedBgBytes: px,
+      rawTrace: const _RawTrace(0xFFEA3338, []),
+    );
+  }
+
+  // 1. Build removed-bg image bytes at 1x native resolution
+  final Uint8List removedBgBytes = _buildRemovedBgBytes(
+    px,
+    w,
+    h,
+    pal,
+    a.tolerance * 441.67 * 0.5,
+    hasAlpha,
+    a.invert,
+    a.hollow,
+  );
+
+  // 2. Build vector trace at supersampled subpixel resolution
+  final int S = math.min(4, math.max(1, (1600 / math.max(w, h)).ceil()));
+  final int W = w * S;
+  final int H = h * S;
+
+  final Uint8List labels = _classify(
+    px,
+    w,
+    h,
+    S,
+    pal,
+    a.tolerance * 441.67 * 0.5,
+    hasAlpha,
+  );
+
+  final List<int> targets = [];
+  final List<int> colors = [];
+  if (a.invert) {
+    targets.add(0);
+    colors.add(_argb(pal.bg ?? const <double>[0, 0, 0]));
+  } else {
+    if (!a.hollow) _fillInterior(labels, W, H);
+    for (int k = 1; k <= pal.fg.length; k++) {
+      targets.add(k);
+      colors.add(_argb(pal.fg[k - 1]));
+    }
+  }
+
+  final List<_RawLayer> layers = [];
+  for (int li = 0; li < targets.length; li++) {
+    final List<List<Offset>> loops = _extractLoops(
+      labels,
+      W,
+      H,
+      targets[li],
+      S,
+    );
+    final List<PathCommand> cmds = [];
+    int contours = 0;
+    int vertices = 0;
+    for (final List<Offset> loop in loops) {
+      if (loop.length < 8) continue;
+      if (_area(loop) < 1.5) continue;
+      final (List<PathCommand> c, int anchors) = _fitContour(
+        loop,
+        a.fitTolerance,
+        a.cornerDegrees,
+        0.7,
+      );
+      if (c.isEmpty) continue;
+      cmds.addAll(c);
+      contours++;
+      vertices += anchors;
+    }
+    if (contours > 0) {
+      layers.add(_RawLayer(colors[li], cmds, contours, vertices));
+    }
+  }
+
+  final _RawTrace rawTrace = _RawTrace(
+    a.invert ? colors.first : _argb(pal.fg.first),
+    layers,
+  );
+
+  return _CombinedTraceRaw(
+    removedBgBytes: removedBgBytes,
+    rawTrace: rawTrace,
+  );
+}
+
+Future<_CombinedTraceRaw> _combinedTraceCoreWeb(
+  _CombinedTraceArgs a, {
+  void Function(String stage)? onProgress,
+}) async {
+  onProgress?.call('Analyzing colors & background…');
+  await Future<void>.delayed(Duration.zero);
+
+  final int w = a.w;
+  final int h = a.h;
+  final Uint8List px = a.px;
+
+  final bool hasAlpha = _hasAlpha(px, w * h);
+  final _Palette pal = _buildPalette(px, w, h, a.tolerance, hasAlpha);
+  if (pal.fg.isEmpty) {
+    return _CombinedTraceRaw(
+      removedBgBytes: px,
+      rawTrace: const _RawTrace(0xFFEA3338, []),
+    );
+  }
+
+  final Uint8List removedBgBytes = _buildRemovedBgBytes(
+    px,
+    w,
+    h,
+    pal,
+    a.tolerance * 441.67 * 0.5,
+    hasAlpha,
+    a.invert,
+    a.hollow,
+  );
+
+  onProgress?.call('Tracing vector contours…');
+  await Future<void>.delayed(Duration.zero);
+
+  final int S = math.min(4, math.max(1, (1600 / math.max(w, h)).ceil()));
+  final int W = w * S;
+  final int H = h * S;
+
+  final Uint8List labels = await _classifyAsyncWeb(
+    px,
+    w,
+    h,
+    S,
+    pal,
+    a.tolerance * 441.67 * 0.5,
+    hasAlpha,
+  );
+
+  final List<int> targets = [];
+  final List<int> colors = [];
+  if (a.invert) {
+    targets.add(0);
+    colors.add(_argb(pal.bg ?? const <double>[0, 0, 0]));
+  } else {
+    if (!a.hollow) _fillInterior(labels, W, H);
+    for (int k = 1; k <= pal.fg.length; k++) {
+      targets.add(k);
+      colors.add(_argb(pal.fg[k - 1]));
+    }
+  }
+
+  onProgress?.call('Fitting Bézier curves…');
+  await Future<void>.delayed(Duration.zero);
+
+  final List<_RawLayer> layers = [];
+  for (int li = 0; li < targets.length; li++) {
+    final List<List<Offset>> loops = _extractLoops(
+      labels,
+      W,
+      H,
+      targets[li],
+      S,
+    );
+    final List<PathCommand> cmds = [];
+    int contours = 0;
+    int vertices = 0;
+    for (int i = 0; i < loops.length; i++) {
+      if (i > 0 && i % 4 == 0) {
+        await Future<void>.delayed(Duration.zero);
+      }
+      final List<Offset> loop = loops[i];
+      if (loop.length < 8) continue;
+      if (_area(loop) < 1.5) continue;
+      final (List<PathCommand> c, int anchors) = _fitContour(
+        loop,
+        a.fitTolerance,
+        a.cornerDegrees,
+        0.7,
+      );
+      if (c.isEmpty) continue;
+      cmds.addAll(c);
+      contours++;
+      vertices += anchors;
+    }
+    if (contours > 0) {
+      layers.add(_RawLayer(colors[li], cmds, contours, vertices));
+    }
+  }
+
+  final _RawTrace rawTrace = _RawTrace(
+    a.invert ? colors.first : _argb(pal.fg.first),
+    layers,
+  );
+
+  return _CombinedTraceRaw(
+    removedBgBytes: removedBgBytes,
+    rawTrace: rawTrace,
+  );
+}
+
+Future<Uint8List> _classifyAsyncWeb(
+  Uint8List px,
+  int w,
+  int h,
+  int S,
+  _Palette pal,
+  double radius,
+  bool hasAlpha,
+) async {
+  final int W = w * S;
+  final int H = h * S;
+  final Uint8List labels = Uint8List(W * H);
+  if (pal.fg.isEmpty) return labels;
+
+  final Int32List x0s = Int32List(W);
+  final Int32List x1s = Int32List(W);
+  final Float32List fxs = Float32List(W);
+  for (int X = 0; X < W; X++) {
+    final double sx = (X + 0.5) / S - 0.5;
+    final int x0 = sx.floor();
+    fxs[X] = sx - x0;
+    x0s[X] = _ci(x0, 0, w - 1);
+    x1s[X] = _ci(x0 + 1, 0, w - 1);
+  }
+
+  for (int Y = 0; Y < H; Y++) {
+    if (Y > 0 && Y % 64 == 0) {
+      await Future<void>.delayed(Duration.zero);
+    }
+    final double sy = (Y + 0.5) / S - 0.5;
+    final int y0 = sy.floor();
+    final double fy = sy - y0;
+    final int row0 = _ci(y0, 0, h - 1) * w;
+    final int row1 = _ci(y0 + 1, 0, h - 1) * w;
+
+    for (int X = 0; X < W; X++) {
+      final double fx = fxs[X];
+      final double w00 = (1 - fx) * (1 - fy);
+      final double w10 = fx * (1 - fy);
+      final double w01 = (1 - fx) * fy;
+      final double w11 = fx * fy;
+      final int o00 = (row0 + x0s[X]) * 4;
+      final int o10 = (row0 + x1s[X]) * 4;
+      final int o01 = (row1 + x0s[X]) * 4;
+      final int o11 = (row1 + x1s[X]) * 4;
+
+      double r, g, b;
+      if (hasAlpha) {
+        final double a00 = px[o00 + 3] * w00;
+        final double a10 = px[o10 + 3] * w10;
+        final double a01 = px[o01 + 3] * w01;
+        final double a11 = px[o11 + 3] * w11;
+        final double aSum = a00 + a10 + a01 + a11;
+        if (aSum <= 128) continue;
+        r =
+            (px[o00] * a00 + px[o10] * a10 + px[o01] * a01 + px[o11] * a11) /
+            aSum;
+        g =
+            (px[o00 + 1] * a00 +
+                px[o10 + 1] * a10 +
+                px[o01 + 1] * a01 +
+                px[o11 + 1] * a11) /
+            aSum;
+        b =
+            (px[o00 + 2] * a00 +
+                px[o10 + 2] * a10 +
+                px[o01 + 2] * a01 +
+                px[o11 + 2] * a11) /
+            aSum;
+      } else {
+        r = px[o00] * w00 + px[o10] * w10 + px[o01] * w01 + px[o11] * w11;
+        g =
+            px[o00 + 1] * w00 +
+            px[o10 + 1] * w10 +
+            px[o01 + 1] * w01 +
+            px[o11 + 1] * w11;
+        b =
+            px[o00 + 2] * w00 +
+            px[o10 + 2] * w10 +
+            px[o01 + 2] * w01 +
+            px[o11 + 2] * w11;
+      }
+
+      int best = 0;
+      double bestD = double.infinity;
+      if (pal.bg != null) {
+        final double dr = r - pal.bg![0];
+        final double dg = g - pal.bg![1];
+        final double db = b - pal.bg![2];
+        bestD = dr * dr + dg * dg + db * db;
+      }
+      for (int k = 0; k < pal.fg.length; k++) {
+        final double dr = r - pal.fg[k][0];
+        final double dg = g - pal.fg[k][1];
+        final double db = b - pal.fg[k][2];
+        final double d = dr * dr + dg * dg + db * db;
+        if (d < bestD) {
+          bestD = d;
+          best = k + 1;
+        }
+      }
+      labels[Y * W + X] = best;
+    }
+  }
+  return labels;
 }
 
 // ═════════════════════════════════════════════════════════════════════════════
