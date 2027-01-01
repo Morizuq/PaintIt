@@ -36,7 +36,7 @@
 
   <!-- Color Scheme & Theme Color: Strict dark studio mode -->
   <meta name="color-scheme" content="dark">
-  <meta name="theme-color" content="#0B0C0F">
+  <meta name="theme-color" content="#0E0E10">
 
   <!-- Favicon -->
   <link rel="icon" type="image/svg+xml" href="favicon.svg"/>
@@ -50,7 +50,7 @@
       color-scheme: dark;
     }
     html, body {
-      background-color: #0B0C0F !important;
+      background-color: #0E0E10 !important;
       color: #FFFFFF !important;
       margin: 0;
       padding: 0;
@@ -67,7 +67,7 @@
       left: 0;
       width: 100%;
       height: 100%;
-      background-color: #0B0C0F;
+      background-color: #0E0E10;
       display: flex;
       flex-direction: column;
       align-items: center;
@@ -90,25 +90,12 @@
       width: 64px;
       height: 64px;
       border-radius: 16px;
-      background: linear-gradient(135deg, #1C1E24 0%, #12141A 100%);
-      border: 1px solid rgba(185, 255, 102, 0.25);
-      box-shadow: 0 0 32px rgba(185, 255, 102, 0.15);
+      background: #18181B;
+      border: 1px solid #2C2C30;
       display: flex;
       align-items: center;
       justify-content: center;
       margin-bottom: 20px;
-      animation: pulse-glow 2s infinite ease-in-out;
-    }
-
-    @keyframes pulse-glow {
-      0%, 100% {
-        box-shadow: 0 0 20px rgba(185, 255, 102, 0.12);
-        transform: scale(1);
-      }
-      50% {
-        box-shadow: 0 0 35px rgba(185, 255, 102, 0.28);
-        transform: scale(1.03);
-      }
     }
 
     .splash-title {
@@ -121,7 +108,7 @@
 
     .splash-subtitle {
       font-size: 13px;
-      color: #8C94A0;
+      color: #A1A1A6;
       margin-bottom: 24px;
       letter-spacing: -0.2px;
     }
@@ -141,7 +128,7 @@
       left: 0;
       height: 100%;
       width: 40%;
-      background: linear-gradient(90deg, #97DE43, #B9FF66);
+      background: #B9FF66;
       border-radius: 99px;
       animation: splash-indeterminate 1.4s infinite ease-in-out;
     }
@@ -162,12 +149,10 @@
     }
 
     .splash-status {
-      font-size: 11px;
-      color: #5B6270;
+      font-size: 12px;
+      color: #A1A1A6;
       margin-top: 12px;
-      letter-spacing: 0.3px;
-      text-transform: uppercase;
-      font-family: monospace;
+      letter-spacing: -0.2px;
     }
 
     /* Prevent external hosting provider overlays from obstructing canvas UI */
@@ -201,7 +186,7 @@
       <div class="splash-bar-track">
         <div class="splash-bar-thumb"></div>
       </div>
-      <div class="splash-status">Bootstrapping Engine...</div>
+      <div class="splash-status">Loading PaintIt…</div>
     </div>
   </div>
 

@@ -20,9 +20,9 @@ import 'package:paintit/features/canvas_engine/domain/models/path_subpath_engine
 import 'package:paintit/features/canvas_engine/domain/models/primitives/path_object.dart';
 import 'package:paintit/features/canvas_engine/domain/tools/path_edit_tool.dart';
 import 'package:paintit/features/canvas_engine/domain/tools/select_tool.dart';
-import 'package:paintit/features/canvas_engine/presentation/widgets/keyboard_shortcuts_dialog.dart';
 import 'package:paintit/features/canvas_engine/presentation/widgets/rotation_dial_widget.dart';
 import 'package:paintit/shared/design_system/widgets/universal_color_picker.dart';
+import 'package:paintit/shared/design_system/tokens/app_workbench.dart';
 
 /// Floating inspector panel displaying and editing properties of the selected object.
 class InspectorPanel extends ConsumerWidget {
@@ -36,7 +36,7 @@ class InspectorPanel extends ConsumerWidget {
   });
 
   static const List<Color> _swatches = [
-    Color(0xFFB9FF66), // Electric Lime (Brand Accent)
+    WorkbenchColors.accent, // Electric Lime (Brand Accent)
     Color(0xFF8FD8FF), // Cyan
     Color(0xFFFFD166), // Yellow
     Color(0xFFFF6B7A), // Crimson
@@ -53,14 +53,14 @@ class InspectorPanel extends ConsumerWidget {
     if (isCollapsed) {
       return Container(
         decoration: BoxDecoration(
-          color: isDark ? const Color(0xFF111318) : Colors.white,
-          borderRadius: BorderRadius.circular(12),
+          color: isDark ? WorkbenchColors.inspectorDark : Colors.white,
+          borderRadius: WorkbenchRadii.panel,
           border: Border.all(
-            color: isDark ? const Color(0xFF282C35) : const Color(0xFFE2E4E8),
+            color: isDark ? WorkbenchColors.hairlineDark : WorkbenchColors.hairlineLight,
           ),
           boxShadow: const [
             BoxShadow(
-              color: Color(0x33000000),
+              color: WorkbenchColors.shadow,
               blurRadius: 12,
               offset: Offset(0, 4),
             ),
@@ -69,7 +69,7 @@ class InspectorPanel extends ConsumerWidget {
         child: Tooltip(
           message: 'Expand Inspector Panel',
           child: IconButton(
-            icon: const Icon(Icons.tune_rounded, size: 18),
+            icon: Icon(Icons.tune_rounded, size: WorkbenchIcons.l),
             onPressed: onToggleCollapse,
           ),
         ),
@@ -88,27 +88,29 @@ class InspectorPanel extends ConsumerWidget {
       headerSubtitle = '$selectedCount objects';
     } else if (selected != null) {
       headerTitle = _getObjectName(selected);
-      headerSubtitle = selected.id;
+      headerSubtitle = _describeObject(selected);
     }
 
-    final double maxHeight = (MediaQuery.sizeOf(context).height - 100).clamp(
-      200.0,
+    // Reserve the bottom-right corner for the minimap so the two floating
+    // panels can never overlap at 720p and below.
+    final double maxHeight = (MediaQuery.sizeOf(context).height - 268).clamp(
+      220.0,
       double.infinity,
     );
 
     return Container(
-      width: 260,
+      width: WorkbenchMetrics.panelWidth,
       constraints: BoxConstraints(maxHeight: maxHeight),
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(AppSpacing.m),
       decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF111318) : Colors.white,
-        borderRadius: BorderRadius.circular(16),
+        color: isDark ? WorkbenchColors.inspectorDark : Colors.white,
+        borderRadius: WorkbenchRadii.card,
         border: Border.all(
-          color: isDark ? const Color(0xFF282C35) : const Color(0xFFE2E4E8),
+          color: isDark ? WorkbenchColors.hairlineDark : WorkbenchColors.hairlineLight,
         ),
         boxShadow: const [
           BoxShadow(
-            color: Color(0x33000000),
+            color: WorkbenchColors.shadow,
             blurRadius: 16,
             offset: Offset(0, 6),
           ),
@@ -128,22 +130,27 @@ class InspectorPanel extends ConsumerWidget {
                     children: [
                       Text(
                         headerTitle,
-                        style: const TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: -0.2,
+                        style: TextStyle(
+                          fontSize: WorkbenchType.panelTitle,
+                          fontWeight: AppFontWeight.bold,
+                          letterSpacing: WorkbenchType.trackingTight,
                         ),
                       ),
                       if (headerSubtitle != null) ...[
-                        const SizedBox(width: 8),
+                        AppSpacing.hXS,
                         Flexible(
-                          child: Text(
-                            headerSubtitle,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 11,
-                              fontFamily: 'monospace',
-                              color: Colors.grey,
+                          child: Tooltip(
+                            message: isMulti
+                                ? '$selectedCount objects selected'
+                                : (selected?.id ?? ''),
+                            child: Text(
+                              headerSubtitle,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: WorkbenchType.body,
+                                fontFamily: WorkbenchType.mono,
+                                color: WorkbenchColors.mutedOf(context),
+                              ),
                             ),
                           ),
                         ),
@@ -155,22 +162,23 @@ class InspectorPanel extends ConsumerWidget {
                   Tooltip(
                     message: 'Collapse Inspector',
                     child: InkWell(
-                      borderRadius: BorderRadius.circular(6),
+                      borderRadius: WorkbenchRadii.chip,
                       onTap: onToggleCollapse,
                       child: const Padding(
-                        padding: EdgeInsets.all(4),
-                        child: Icon(Icons.chevron_right_rounded, size: 18),
+                        padding: EdgeInsets.all(AppSpacing.xxs),
+                        child: Icon(Icons.chevron_right_rounded, size: WorkbenchIcons.l),
                       ),
                     ),
                   ),
               ],
             ),
-            const SizedBox(height: 12),
-            const Divider(height: 1, color: Color(0x1F808080)),
-            const SizedBox(height: 12),
+            AppSpacing.vS,
+            const Divider(height: 1, color: WorkbenchColors.divider),
+            AppSpacing.vS,
 
-            // Quick Selection & Group Actions Bar (When items are selected)
-            if (selectedCount > 0) ...[
+            // Group actions: shown only when grouping applies.
+            // Delete lives in the Layers footer; select all in its header.
+            if (hasGrouped || selectedCount >= 2) ...[
               Row(
                 children: [
                   if (hasGrouped) ...[
@@ -182,7 +190,6 @@ class InspectorPanel extends ConsumerWidget {
                         onTap: controller.ungroupSelected,
                       ),
                     ),
-                    const SizedBox(width: 6),
                   ] else if (selectedCount >= 2) ...[
                     Expanded(
                       child: _QuickActionButton(
@@ -192,25 +199,12 @@ class InspectorPanel extends ConsumerWidget {
                         onTap: controller.groupSelected,
                       ),
                     ),
-                    const SizedBox(width: 6),
                   ],
-                  _QuickIconActionButton(
-                    icon: Icons.select_all_rounded,
-                    tooltip: 'Select All (Cmd/Ctrl + A)',
-                    onTap: controller.selectAll,
-                  ),
-                  const SizedBox(width: 6),
-                  _QuickIconActionButton(
-                    icon: Icons.delete_outline_rounded,
-                    tooltip: 'Delete (Backspace)',
-                    onTap: controller.deleteSelected,
-                    isDestructive: true,
-                  ),
                 ],
               ),
-              const SizedBox(height: 12),
-              const Divider(height: 1, color: Color(0x1F808080)),
-              const SizedBox(height: 12),
+              AppSpacing.vS,
+              const Divider(height: 1, color: WorkbenchColors.divider),
+              AppSpacing.vS,
             ],
 
             if (selected == null) ...[
@@ -227,111 +221,29 @@ class InspectorPanel extends ConsumerWidget {
                 label: 'Pan Y',
                 value: scene.viewport.position.dy.toStringAsFixed(1),
               ),
-              const SizedBox(height: 16),
-              SizedBox(
-                width: double.infinity,
-                child: OutlinedButton(
-                  onPressed: scene.objects.isNotEmpty
-                      ? controller.selectAll
-                      : null,
-                  style: OutlinedButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 8,
-                    ),
-                    side: BorderSide(
-                      color: isDark
-                          ? const Color(0xFF282C35)
-                          : const Color(0xFFE2E4E8),
-                    ),
-                  ),
-                  child: const Row(
-                    children: [
-                      Icon(Icons.select_all_rounded, size: 14),
-                      SizedBox(width: 6),
-                      Expanded(
-                        child: Text(
-                          'Select All',
-                          style: TextStyle(fontSize: 12),
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                      Text(
-                        '⌘A',
-                        style: TextStyle(fontSize: 10, color: Colors.grey),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(height: 8),
-              SizedBox(
-                width: double.infinity,
-                child: OutlinedButton(
-                  onPressed: () => KeyboardShortcutsDialog.show(context),
-                  style: OutlinedButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 8,
-                    ),
-                    side: BorderSide(
-                      color: isDark
-                          ? const Color(0xFF282C35)
-                          : const Color(0xFFE2E4E8),
-                    ),
-                  ),
-                  child: const Row(
-                    children: [
-                      Icon(Icons.keyboard, size: 14),
-                      SizedBox(width: 6),
-                      Expanded(
-                        child: Text(
-                          'Shortcuts',
-                          style: TextStyle(fontSize: 12),
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                      Text(
-                        '⌘/',
-                        style: TextStyle(fontSize: 10, color: Colors.grey),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
             ] else ...[
-              // Geometry Rows
+              // Geometry (read-only facts about the selection)
+              const _SectionLabel(label: 'Geometry'),
+              WorkbenchGaps.vTight,
               ..._buildGeometryRows(selected),
-              const SizedBox(height: 12),
-              const Divider(height: 1, color: Color(0x1F808080)),
-              const SizedBox(height: 12),
-
-              // Transform & Inversion Section
-              ..._buildTransformSection(
-                context,
-                selected,
-                controller,
-                scene,
-                ref,
-              ),
-              const SizedBox(height: 12),
-              const Divider(height: 1, color: Color(0x1F808080)),
-              const SizedBox(height: 12),
+              AppSpacing.vS,
+              const Divider(height: 1, color: WorkbenchColors.divider),
+              AppSpacing.vS,
 
               // Arc specific controls: Sweep Angle & Use Center
               if (selected is ArcObject) ...[
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    const Text(
+                    Text(
                       'Sweep Angle',
-                      style: TextStyle(fontSize: 11, color: Colors.grey),
+                      style: TextStyle(fontSize: WorkbenchType.body, color: WorkbenchColors.mutedOf(context)),
                     ),
                     Text(
                       '${(selected.sweepAngle * 180 / math.pi).round()}°',
-                      style: const TextStyle(
-                        fontSize: 11,
-                        fontFamily: 'monospace',
+                      style: TextStyle(
+                        fontSize: WorkbenchType.body,
+                        fontFamily: WorkbenchType.mono,
                       ),
                     ),
                   ],
@@ -343,7 +255,7 @@ class InspectorPanel extends ConsumerWidget {
                   ),
                   min: 15.0,
                   max: 360.0,
-                  activeColor: const Color(0xFFB9FF66),
+                  activeColor: WorkbenchColors.accent,
                   onChanged: (val) {
                     final newObject = selected.copyWith(
                       sweepAngle: val * math.pi / 180.0,
@@ -359,13 +271,13 @@ class InspectorPanel extends ConsumerWidget {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    const Text(
+                    Text(
                       'Pie Wedge (Use Center)',
-                      style: TextStyle(fontSize: 11, color: Colors.grey),
+                      style: TextStyle(fontSize: WorkbenchType.body, color: WorkbenchColors.mutedOf(context)),
                     ),
                     Switch(
                       value: selected.useCenter,
-                      activeThumbColor: const Color(0xFFB9FF66),
+                      activeThumbColor: WorkbenchColors.accent,
                       onChanged: (val) {
                         final newObject = selected.copyWith(useCenter: val);
                         controller.executeCommand(
@@ -378,21 +290,21 @@ class InspectorPanel extends ConsumerWidget {
                     ),
                   ],
                 ),
-                const SizedBox(height: 8),
+                AppSpacing.vXS,
               ],
 
               // Style: Fill vs Stroke (only for shapes with fill capability)
               if (selected is! LineObject) ...[
-                const Text(
+                Text(
                   'Style',
                   style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w600,
-                    color: Colors.grey,
+                    fontSize: WorkbenchType.body,
+                    fontWeight: AppFontWeight.semiBold,
+                    color: WorkbenchColors.mutedOf(context),
                     textBaseline: TextBaseline.alphabetic,
                   ),
                 ),
-                const SizedBox(height: 6),
+                WorkbenchGaps.vTight,
                 Row(
                   children: [
                     _StyleToggleButton(
@@ -410,7 +322,7 @@ class InspectorPanel extends ConsumerWidget {
                         );
                       },
                     ),
-                    const SizedBox(width: 8),
+                    AppSpacing.hXS,
                     _StyleToggleButton(
                       label: 'Fill',
                       isSelected:
@@ -428,7 +340,7 @@ class InspectorPanel extends ConsumerWidget {
                     ),
                   ],
                 ),
-                const SizedBox(height: 12),
+                AppSpacing.vS,
               ],
 
               // Stroke Width (if stroke)
@@ -437,15 +349,15 @@ class InspectorPanel extends ConsumerWidget {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    const Text(
+                    Text(
                       'Stroke Width',
-                      style: TextStyle(fontSize: 11, color: Colors.grey),
+                      style: TextStyle(fontSize: WorkbenchType.body, color: WorkbenchColors.mutedOf(context)),
                     ),
                     Text(
                       '${selected.paintConfig.strokeWidth.round()}px',
-                      style: const TextStyle(
-                        fontSize: 11,
-                        fontFamily: 'monospace',
+                      style: TextStyle(
+                        fontSize: WorkbenchType.body,
+                        fontFamily: WorkbenchType.mono,
                       ),
                     ),
                   ],
@@ -454,7 +366,7 @@ class InspectorPanel extends ConsumerWidget {
                   value: selected.paintConfig.strokeWidth.clamp(1.0, 20.0),
                   min: 1.0,
                   max: 20.0,
-                  activeColor: const Color(0xFFB9FF66),
+                  activeColor: WorkbenchColors.accent,
                   onChanged: (val) {
                     _updatePaint(
                       controller,
@@ -469,12 +381,12 @@ class InspectorPanel extends ConsumerWidget {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  const Text(
+                  Text(
                     'Color',
                     style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                      color: Colors.grey,
+                      fontSize: WorkbenchType.body,
+                      fontWeight: AppFontWeight.semiBold,
+                      color: WorkbenchColors.mutedOf(context),
                     ),
                   ),
                   InkWell(
@@ -491,41 +403,41 @@ class InspectorPanel extends ConsumerWidget {
                         },
                       );
                     },
-                    borderRadius: BorderRadius.circular(6),
+                    borderRadius: WorkbenchRadii.chip,
                     child: Padding(
                       padding: const EdgeInsets.symmetric(
-                        horizontal: 6,
+                        horizontal: WorkbenchGaps.tight,
                         vertical: 3,
                       ),
                       child: Row(
                         children: [
                           Container(
-                            width: 12,
-                            height: 12,
+                            width: WorkbenchMetrics.swatchCore,
+                            height: WorkbenchMetrics.swatchCore,
                             decoration: BoxDecoration(
                               color: selected.paintConfig.color,
                               shape: BoxShape.circle,
                               border: Border.all(
                                 color: isDark ? Colors.white38 : Colors.black26,
-                                width: 1,
+                                width: WorkbenchBorders.thin,
                               ),
                             ),
                           ),
                           const SizedBox(width: 5),
                           Text(
                             '#${(selected.paintConfig.color.toARGB32() & 0xFFFFFF).toRadixString(16).padLeft(6, '0').toUpperCase()}',
-                            style: const TextStyle(
-                              fontSize: 11,
-                              fontFamily: 'monospace',
-                              fontWeight: FontWeight.w600,
-                              color: Colors.grey,
+                            style: TextStyle(
+                              fontSize: WorkbenchType.body,
+                              fontFamily: WorkbenchType.mono,
+                              fontWeight: AppFontWeight.semiBold,
+                              color: WorkbenchColors.mutedOf(context),
                             ),
                           ),
-                          const SizedBox(width: 4),
-                          const Icon(
+                          AppSpacing.hXXS,
+                          Icon(
                             Icons.tune_rounded,
-                            size: 13,
-                            color: Colors.grey,
+                            size: WorkbenchIcons.s,
+                            color: WorkbenchColors.mutedOf(context),
                           ),
                         ],
                       ),
@@ -533,7 +445,7 @@ class InspectorPanel extends ConsumerWidget {
                   ),
                 ],
               ),
-              const SizedBox(height: 6),
+              WorkbenchGaps.vTight,
               Wrap(
                 spacing: 8,
                 runSpacing: 8,
@@ -552,17 +464,17 @@ class InspectorPanel extends ConsumerWidget {
                         );
                       },
                       child: Container(
-                        width: 26,
-                        height: 26,
+                        width: WorkbenchMetrics.swatch,
+                        height: WorkbenchMetrics.swatch,
                         decoration: BoxDecoration(
                           color: color,
                           shape: BoxShape.circle,
                           border: Border.all(
                             color: isSelected
                                 ? (isDark
-                                      ? const Color(0xFFB9FF66)
-                                      : const Color(0xFF0D99FF))
-                                : const Color(0x33808080),
+                                      ? WorkbenchColors.accent
+                                      : WorkbenchColors.accentBlue)
+                                : WorkbenchColors.ringIdle,
                             width: isSelected ? 2.5 : 1.0,
                           ),
                         ),
@@ -587,8 +499,8 @@ class InspectorPanel extends ConsumerWidget {
                         );
                       },
                       child: Container(
-                        width: 26,
-                        height: 26,
+                        width: WorkbenchMetrics.swatch,
+                        height: WorkbenchMetrics.swatch,
                         decoration: BoxDecoration(
                           shape: BoxShape.circle,
                           gradient: const SweepGradient(
@@ -604,22 +516,22 @@ class InspectorPanel extends ConsumerWidget {
                           ),
                           border: Border.all(
                             color: isDark ? Colors.white30 : Colors.black26,
-                            width: 1.5,
+                            width: WorkbenchBorders.medium,
                           ),
                         ),
                         child: Center(
                           child: Container(
-                            width: 12,
-                            height: 12,
+                            width: WorkbenchMetrics.swatchCore,
+                            height: WorkbenchMetrics.swatchCore,
                             decoration: BoxDecoration(
                               shape: BoxShape.circle,
                               color: isDark
-                                  ? const Color(0xFF171920)
+                                  ? WorkbenchColors.panelDark
                                   : Colors.white,
                             ),
                             child: Icon(
                               Icons.colorize_rounded,
-                              size: 8,
+                              size: WorkbenchIcons.xxs,
                               color: isDark ? Colors.white70 : Colors.black87,
                             ),
                           ),
@@ -628,6 +540,18 @@ class InspectorPanel extends ConsumerWidget {
                     ),
                   ),
                 ],
+              ),
+              AppSpacing.vS,
+              const Divider(height: 1, color: WorkbenchColors.divider),
+              AppSpacing.vS,
+
+              // Transform, order & curve tools (secondary actions)
+              ..._buildTransformSection(
+                context,
+                selected,
+                controller,
+                scene,
+                ref,
               ),
             ],
           ],
@@ -642,6 +566,22 @@ class InspectorPanel extends ConsumerWidget {
     if (obj is LineObject) return 'Line';
     if (obj is ArcObject) return 'Arc';
     return 'Path';
+  }
+
+  /// Friendly one-line summary shown under the object name. The internal
+  /// object id stays available through the header tooltip instead.
+  String _describeObject(CanvasObject obj) {
+    if (obj is RectangleObject) {
+      return '${obj.size.width.round()} × ${obj.size.height.round()}';
+    }
+    if (obj is CircleObject) return 'R ${obj.radius.round()}';
+    if (obj is ArcObject) {
+      return '${obj.size.width.round()} × ${obj.size.height.round()}';
+    }
+    if (obj is LineObject) {
+      return '${(obj.end - obj.position).distance.round()} px';
+    }
+    return '${obj.bounds.width.round()} × ${obj.bounds.height.round()}';
   }
 
   List<Widget> _buildGeometryRows(CanvasObject obj) {
@@ -759,15 +699,15 @@ class InspectorPanel extends ConsumerWidget {
             isMulti
                 ? 'Transform (${selectedObjects.length} selected)'
                 : 'Transform & Invert',
-            style: const TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.w600,
-              color: Colors.grey,
+            style: TextStyle(
+              fontSize: WorkbenchType.body,
+              fontWeight: AppFontWeight.semiBold,
+              color: WorkbenchColors.mutedOf(context),
             ),
           ),
         ],
       ),
-      const SizedBox(height: 8),
+      AppSpacing.vXS,
       Row(
         children: [
           _ActionButton(
@@ -778,7 +718,7 @@ class InspectorPanel extends ConsumerWidget {
                   TransformEngine.rotateBy(obj, math.pi / 2.0, pivot),
             ),
           ),
-          const SizedBox(width: 6),
+          WorkbenchGaps.hTight,
           _ActionButton(
             icon: Icons.sync,
             tooltip: 'Rotate 180°',
@@ -786,7 +726,7 @@ class InspectorPanel extends ConsumerWidget {
               (obj, pivot) => TransformEngine.rotate180(obj, pivot),
             ),
           ),
-          const SizedBox(width: 6),
+          WorkbenchGaps.hTight,
           _ActionButton(
             icon: Icons.swap_horiz_rounded,
             tooltip: 'Flip Horizontal (Mirror X)',
@@ -794,7 +734,7 @@ class InspectorPanel extends ConsumerWidget {
               (obj, pivot) => TransformEngine.flipHorizontal(obj, pivot),
             ),
           ),
-          const SizedBox(width: 6),
+          WorkbenchGaps.hTight,
           _ActionButton(
             icon: Icons.swap_vert,
             tooltip: "Flip Vertical ('u' -> 'n')",
@@ -802,7 +742,7 @@ class InspectorPanel extends ConsumerWidget {
               (obj, pivot) => TransformEngine.flipVertical(obj, pivot),
             ),
           ),
-          const SizedBox(width: 6),
+          WorkbenchGaps.hTight,
           _ActionButton(
             icon: Icons.copy_rounded,
             tooltip: 'Duplicate (Cmd/Ctrl + D)',
@@ -810,26 +750,26 @@ class InspectorPanel extends ConsumerWidget {
           ),
         ],
       ),
-      const SizedBox(height: 10),
+      WorkbenchGaps.vCozy,
       _RotationDialSection(
         selectedObjects: isMulti ? selectedObjects : [selected],
         controller: controller,
       ),
-      const SizedBox(height: 12),
+      AppSpacing.vS,
       Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: const [
+        children: [
           Text(
             'Layer Order',
             style: TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.w600,
-              color: Colors.grey,
+              fontSize: WorkbenchType.body,
+              fontWeight: AppFontWeight.semiBold,
+              color: WorkbenchColors.mutedOf(context),
             ),
           ),
         ],
       ),
-      const SizedBox(height: 6),
+      WorkbenchGaps.vTight,
       Row(
         children: [
           _ActionButton(
@@ -837,19 +777,19 @@ class InspectorPanel extends ConsumerWidget {
             tooltip: 'Bring to Front (Cmd/Ctrl + Shift + ])',
             onTap: () => controller.bringToFront(),
           ),
-          const SizedBox(width: 6),
+          WorkbenchGaps.hTight,
           _ActionButton(
             icon: Icons.keyboard_arrow_up,
             tooltip: 'Bring Forward (Cmd/Ctrl + ])',
             onTap: () => controller.bringForward(),
           ),
-          const SizedBox(width: 6),
+          WorkbenchGaps.hTight,
           _ActionButton(
             icon: Icons.keyboard_arrow_down,
             tooltip: 'Send Backward (Cmd/Ctrl + [)',
             onTap: () => controller.sendBackward(),
           ),
-          const SizedBox(width: 6),
+          WorkbenchGaps.hTight,
           _ActionButton(
             icon: Icons.vertical_align_bottom,
             tooltip: 'Send to Back (Cmd/Ctrl + Shift + [)',
@@ -858,29 +798,30 @@ class InspectorPanel extends ConsumerWidget {
         ],
       ),
       if (selected is LineObject && !isMulti) ...[
-        const SizedBox(height: 8),
+        AppSpacing.vXS,
         SizedBox(
           width: double.infinity,
           child: OutlinedButton.icon(
             icon: const Icon(
               Icons.gesture_rounded,
-              size: 14,
+              size: WorkbenchIcons.s,
               color: Colors.white,
             ),
             label: const Text(
               'Curve Line (Bend to Arc)',
               style: TextStyle(
-                fontSize: 11,
+                fontSize: WorkbenchType.body,
                 color: Colors.white,
-                fontWeight: FontWeight.w600,
+                fontWeight: AppFontWeight.semiBold,
               ),
             ),
             style: OutlinedButton.styleFrom(
               foregroundColor: Colors.white,
-              padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 10),
-              side: const BorderSide(color: Colors.white, width: 1.2),
+              minimumSize: const Size(0, WorkbenchMetrics.touchMin),
+              padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs, horizontal: WorkbenchGaps.cozy),
+              side: const BorderSide(color: Colors.white, width: WorkbenchBorders.outlineStrong),
               shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(8),
+                borderRadius: WorkbenchRadii.field,
               ),
             ),
             onPressed: () {
@@ -896,29 +837,30 @@ class InspectorPanel extends ConsumerWidget {
         ),
       ],
       if (selected is ArcObject && !isMulti) ...[
-        const SizedBox(height: 8),
+        AppSpacing.vXS,
         SizedBox(
           width: double.infinity,
           child: OutlinedButton.icon(
             icon: const Icon(
               Icons.polyline_rounded,
-              size: 14,
+              size: WorkbenchIcons.s,
               color: Colors.white,
             ),
             label: const Text(
               'Convert Arc to Curve Path',
               style: TextStyle(
-                fontSize: 11,
+                fontSize: WorkbenchType.body,
                 color: Colors.white,
-                fontWeight: FontWeight.w600,
+                fontWeight: AppFontWeight.semiBold,
               ),
             ),
             style: OutlinedButton.styleFrom(
               foregroundColor: Colors.white,
-              padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 10),
-              side: const BorderSide(color: Colors.white, width: 1.2),
+              minimumSize: const Size(0, WorkbenchMetrics.touchMin),
+              padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs, horizontal: WorkbenchGaps.cozy),
+              side: const BorderSide(color: Colors.white, width: WorkbenchBorders.outlineStrong),
               shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(8),
+                borderRadius: WorkbenchRadii.field,
               ),
             ),
             onPressed: () {
@@ -949,57 +891,58 @@ class InspectorPanel extends ConsumerWidget {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const SizedBox(height: 10),
-              const Divider(height: 1, color: Color(0x1F808080)),
-              const SizedBox(height: 10),
+              WorkbenchGaps.vCozy,
+              const Divider(height: 1, color: WorkbenchColors.divider),
+              WorkbenchGaps.vCozy,
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  const Text(
+                  Text(
                     'Curve Vector Nodes',
                     style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                      color: Colors.grey,
+                      fontSize: WorkbenchType.body,
+                      fontWeight: AppFontWeight.semiBold,
+                      color: WorkbenchColors.mutedOf(context),
                     ),
                   ),
                   Text(
                     '$anchorCount Anchors',
                     style: const TextStyle(
-                      fontSize: 11,
-                      fontFamily: 'monospace',
-                      color: Color(0xFFB9FF66),
+                      fontSize: WorkbenchType.body,
+                      fontFamily: WorkbenchType.mono,
+                      color: WorkbenchColors.accent,
                     ),
                   ),
                 ],
               ),
-              const SizedBox(height: 8),
+              AppSpacing.vXS,
               if (subpathCount > 1) ...[
                 SizedBox(
                   width: double.infinity,
-                  child: ElevatedButton.icon(
+                  child: OutlinedButton.icon(
                     icon: const Icon(
                       Icons.call_split_rounded,
-                      size: 14,
-                      color: Colors.black,
+                      size: WorkbenchIcons.s,
                     ),
                     label: Text(
                       'Separate Parts ($subpathCount parts)',
                       style: const TextStyle(
-                        fontSize: 11,
-                        color: Colors.black,
-                        fontWeight: FontWeight.w700,
+                        fontSize: WorkbenchType.body,
+                        fontWeight: AppFontWeight.bold,
                       ),
                     ),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFFB9FF66),
-                      foregroundColor: Colors.black,
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size(0, WorkbenchMetrics.touchMin),
                       padding: const EdgeInsets.symmetric(
-                        vertical: 8,
-                        horizontal: 10,
+                        vertical: AppSpacing.xs,
+                        horizontal: WorkbenchGaps.cozy,
                       ),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(8),
+                      side: const BorderSide(
+                        color: WorkbenchColors.divider,
+                        width: WorkbenchBorders.thin,
+                      ),
+                      shape: const RoundedRectangleBorder(
+                        borderRadius: WorkbenchRadii.field,
                       ),
                     ),
                     onPressed: () {
@@ -1007,7 +950,7 @@ class InspectorPanel extends ConsumerWidget {
                     },
                   ),
                 ),
-                const SizedBox(height: 6),
+                WorkbenchGaps.vTight,
               ],
               SizedBox(
                 width: double.infinity,
@@ -1016,35 +959,36 @@ class InspectorPanel extends ConsumerWidget {
                     isVectorMode
                         ? Icons.check_circle_outline_rounded
                         : Icons.gesture_rounded,
-                    size: 14,
+                    size: WorkbenchIcons.s,
                     color: isVectorMode
-                        ? const Color(0xFFB9FF66)
+                        ? WorkbenchColors.accent
                         : Colors.white,
                   ),
                   label: Text(
                     isVectorMode ? 'Done Editing Nodes' : 'Edit Curve Tangents',
                     style: TextStyle(
-                      fontSize: 11,
+                      fontSize: WorkbenchType.body,
                       color: isVectorMode
-                        ? const Color(0xFFB9FF66)
+                        ? WorkbenchColors.accent
                         : Colors.white,
-                      fontWeight: FontWeight.w600,
+                      fontWeight: AppFontWeight.semiBold,
                     ),
                   ),
                   style: OutlinedButton.styleFrom(
                     foregroundColor: Colors.white,
+                    minimumSize: const Size(0, WorkbenchMetrics.touchMin),
                     padding: const EdgeInsets.symmetric(
-                      vertical: 8,
-                      horizontal: 10,
+                      vertical: AppSpacing.xs,
+                      horizontal: WorkbenchGaps.cozy,
                     ),
                     side: BorderSide(
                       color: isVectorMode
-                          ? const Color(0xFFB9FF66)
+                          ? WorkbenchColors.accent
                           : Colors.white,
-                      width: 1.2,
+                      width: WorkbenchBorders.outlineStrong,
                     ),
                     shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(8),
+                      borderRadius: WorkbenchRadii.field,
                     ),
                   ),
                   onPressed: () {
@@ -1061,21 +1005,21 @@ class InspectorPanel extends ConsumerWidget {
                 ),
               ),
               if (isComplex && !isVectorMode) ...[
-                const SizedBox(height: 6),
+                WorkbenchGaps.vTight,
                 InkWell(
                   onTap: () => controller.toggleShowPathNodesInSelectMode(),
-                  borderRadius: BorderRadius.circular(6),
+                  borderRadius: WorkbenchRadii.chip,
                   child: Container(
                     padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
+                      horizontal: AppSpacing.xs,
                       vertical: 5,
                     ),
                     decoration: BoxDecoration(
-                      color: const Color(0x0C808080),
-                      borderRadius: BorderRadius.circular(6),
+                      color: WorkbenchColors.hintBar,
+                      borderRadius: WorkbenchRadii.chip,
                       border: Border.all(
-                        color: const Color(0x1F808080),
-                        width: 1,
+                        color: WorkbenchColors.divider,
+                        width: WorkbenchBorders.thin,
                       ),
                     ),
                     child: Row(
@@ -1087,30 +1031,30 @@ class InspectorPanel extends ConsumerWidget {
                               engineState.showPathNodesInSelectMode
                                   ? Icons.visibility_rounded
                                   : Icons.visibility_off_rounded,
-                              size: 12,
+                              size: WorkbenchIcons.xs,
                               color: engineState.showPathNodesInSelectMode
-                                  ? const Color(0xFFB9FF66)
-                                  : Colors.grey,
+                                  ? WorkbenchColors.accent
+                                  : WorkbenchColors.mutedOf(context),
                             ),
-                            const SizedBox(width: 6),
+                            WorkbenchGaps.hTight,
                             Text(
                               engineState.showPathNodesInSelectMode
                                   ? 'Anchors Visible'
                                   : 'Clean View (Anchors hidden)',
                               style: TextStyle(
-                                fontSize: 10,
+                                fontSize: WorkbenchType.body,
                                 color: engineState.showPathNodesInSelectMode
-                                    ? const Color(0xFFB9FF66)
-                                    : Colors.grey,
+                                    ? WorkbenchColors.accent
+                                    : WorkbenchColors.mutedOf(context),
                               ),
                             ),
                           ],
                         ),
                         Text(
                           engineState.showPathNodesInSelectMode ? 'Hide' : 'Show',
-                          style: const TextStyle(
-                            fontSize: 10,
-                            fontWeight: FontWeight.w600,
+                          style: TextStyle(
+                            fontSize: WorkbenchType.body,
+                            fontWeight: AppFontWeight.semiBold,
                             color: Colors.white70,
                           ),
                         ),
@@ -1119,7 +1063,7 @@ class InspectorPanel extends ConsumerWidget {
                   ),
                 ),
               ],
-              const SizedBox(height: 6),
+              WorkbenchGaps.vTight,
               Row(
                 children: [
                   Expanded(
@@ -1129,13 +1073,14 @@ class InspectorPanel extends ConsumerWidget {
                       child: OutlinedButton(
                         style: OutlinedButton.styleFrom(
                           foregroundColor: Colors.white,
-                          padding: const EdgeInsets.symmetric(vertical: 6),
+                          minimumSize: const Size(0, WorkbenchMetrics.touchMin),
+                          padding: const EdgeInsets.symmetric(vertical: WorkbenchGaps.tight),
                           side: const BorderSide(
-                            color: Color(0x33FFFFFF),
-                            width: 1.0,
+                            color: WorkbenchColors.kbdHint,
+                            width: WorkbenchBorders.thin,
                           ),
                           shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(6),
+                            borderRadius: WorkbenchRadii.chip,
                           ),
                         ),
                         onPressed: () {
@@ -1152,12 +1097,12 @@ class InspectorPanel extends ConsumerWidget {
                         },
                         child: const Text(
                           'Dent Top',
-                          style: TextStyle(fontSize: 10),
+                          style: TextStyle(fontSize: WorkbenchType.body),
                         ),
                       ),
                     ),
                   ),
-                  const SizedBox(width: 6),
+                  WorkbenchGaps.hTight,
                   Expanded(
                     child: Tooltip(
                       message:
@@ -1165,13 +1110,14 @@ class InspectorPanel extends ConsumerWidget {
                       child: OutlinedButton(
                         style: OutlinedButton.styleFrom(
                           foregroundColor: Colors.white,
-                          padding: const EdgeInsets.symmetric(vertical: 6),
+                          minimumSize: const Size(0, WorkbenchMetrics.touchMin),
+                          padding: const EdgeInsets.symmetric(vertical: WorkbenchGaps.tight),
                           side: const BorderSide(
-                            color: Color(0x33FFFFFF),
-                            width: 1.0,
+                            color: WorkbenchColors.kbdHint,
+                            width: WorkbenchBorders.thin,
                           ),
                           shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(6),
+                            borderRadius: WorkbenchRadii.chip,
                           ),
                         ),
                         onPressed: () {
@@ -1186,9 +1132,9 @@ class InspectorPanel extends ConsumerWidget {
                             ),
                           );
                         },
-                        child: const Text(
+                        child: Text(
                           'Lift Top',
-                          style: TextStyle(fontSize: 10),
+                          style: TextStyle(fontSize: WorkbenchType.body),
                         ),
                       ),
                     ),
@@ -1203,6 +1149,27 @@ class InspectorPanel extends ConsumerWidget {
   }
 }
 
+/// Small group heading used to separate inspector sections.
+class _SectionLabel extends StatelessWidget {
+  final String label;
+
+  const _SectionLabel({required this.label});
+
+  @override
+  Widget build(BuildContext context) {
+    return Text(
+      label,
+      style: TextStyle(
+        fontSize: WorkbenchType.body,
+        fontWeight: AppFontWeight.semiBold,
+        color: WorkbenchColors.mutedOf(context),
+      ),
+    );
+  }
+}
+
+/// Read-only fact row. Values sit in a flat chip with no border so they
+/// never look tappable; interactive controls always carry a border or fill.
 class _PropertyRow extends StatelessWidget {
   final String label;
   final String value;
@@ -1216,13 +1183,29 @@ class _PropertyRow extends StatelessWidget {
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Text(label, style: const TextStyle(fontSize: 12, color: Colors.grey)),
           Text(
-            value,
-            style: const TextStyle(
-              fontSize: 12,
-              fontFamily: 'monospace',
-              fontWeight: FontWeight.w600,
+            label,
+            style: TextStyle(
+              fontSize: WorkbenchType.body,
+              color: WorkbenchColors.mutedOf(context),
+            ),
+          ),
+          Container(
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppSpacing.xs,
+              vertical: WorkbenchGaps.hair,
+            ),
+            decoration: const BoxDecoration(
+              color: WorkbenchColors.chipFill,
+              borderRadius: WorkbenchRadii.chip,
+            ),
+            child: Text(
+              value,
+              style: TextStyle(
+                fontSize: WorkbenchType.body,
+                fontFamily: WorkbenchType.mono,
+                fontWeight: AppFontWeight.semiBold,
+              ),
             ),
           ),
         ],
@@ -1244,29 +1227,35 @@ class _StyleToggleButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const accentColor = Color(0xFFB9FF66);
     return Expanded(
       child: GestureDetector(
         onTap: onTap,
         child: Container(
-          padding: const EdgeInsets.symmetric(vertical: 6),
+          constraints: const BoxConstraints(
+            minHeight: WorkbenchMetrics.touchMin,
+          ),
+          padding: const EdgeInsets.symmetric(vertical: WorkbenchGaps.tight),
           alignment: Alignment.center,
           decoration: BoxDecoration(
             color: isSelected
-                ? accentColor.withValues(alpha: 0.15)
-                : const Color(0x14808080),
-            borderRadius: BorderRadius.circular(8),
+                ? WorkbenchColors.selectedNeutral
+                : Colors.transparent,
+            borderRadius: WorkbenchRadii.field,
             border: Border.all(
-              color: isSelected ? accentColor : Colors.transparent,
-              width: 1,
+              color: isSelected
+                  ? Colors.transparent
+                  : WorkbenchColors.divider,
+              width: WorkbenchBorders.thin,
             ),
           ),
           child: Text(
             label,
             style: TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
-              color: isSelected ? accentColor : null,
+              fontSize: WorkbenchType.body,
+              fontWeight: AppFontWeight.semiBold,
+              color: isSelected
+                  ? Theme.of(context).colorScheme.onSurface
+                  : WorkbenchColors.mutedOf(context),
             ),
           ),
         ),
@@ -1292,17 +1281,20 @@ class _ActionButton extends StatelessWidget {
       child: Tooltip(
         message: tooltip,
         child: InkWell(
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: WorkbenchRadii.field,
           onTap: onTap,
           child: Container(
-            padding: const EdgeInsets.symmetric(vertical: 6),
+            constraints: const BoxConstraints(
+              minHeight: WorkbenchMetrics.touchMin,
+            ),
+            padding: const EdgeInsets.symmetric(vertical: WorkbenchGaps.tight),
             alignment: Alignment.center,
             decoration: BoxDecoration(
-              color: const Color(0x14808080),
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: const Color(0x1F808080)),
+              color: WorkbenchColors.chipFill,
+              borderRadius: WorkbenchRadii.field,
+              border: Border.all(color: WorkbenchColors.divider),
             ),
-            child: Icon(icon, size: 16),
+            child: Icon(icon, size: WorkbenchIcons.m),
           ),
         ),
       ),
@@ -1335,26 +1327,26 @@ class _RotationDialSectionState extends State<_RotationDialSection> {
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            const Text(
+            Text(
               'Rotation',
               style: TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.w600,
-                color: Colors.grey,
+                fontSize: WorkbenchType.body,
+                fontWeight: AppFontWeight.semiBold,
+                color: WorkbenchColors.mutedOf(context),
               ),
             ),
             Text(
               '${_currentAngle.round()}°',
               style: const TextStyle(
-                fontSize: 11,
-                fontFamily: 'monospace',
-                fontWeight: FontWeight.w600,
-                color: Color(0xFFB9FF66),
+                fontSize: WorkbenchType.body,
+                fontFamily: WorkbenchType.mono,
+                fontWeight: AppFontWeight.semiBold,
+                color: WorkbenchColors.accent,
               ),
             ),
           ],
         ),
-        const SizedBox(height: 10),
+        WorkbenchGaps.vCozy,
         Center(
           child: RotationDialWidget(
             currentAngleDegrees: _currentAngle,
@@ -1423,38 +1415,41 @@ class _QuickActionButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    const accentColor = Color(0xFFB9FF66);
 
     return Tooltip(
       message: '$label ($shortcut)',
       child: InkWell(
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: WorkbenchRadii.field,
         onTap: onTap,
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+          constraints: const BoxConstraints(
+            minHeight: WorkbenchMetrics.touchMin,
+          ),
+          alignment: Alignment.center,
+          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xs, vertical: WorkbenchGaps.tight),
           decoration: BoxDecoration(
-            color: isDark ? const Color(0xFF1E222D) : const Color(0xFFF1F3F6),
-            borderRadius: BorderRadius.circular(8),
+            color: isDark ? WorkbenchColors.actionRowDark : WorkbenchColors.actionRowLight,
+            borderRadius: WorkbenchRadii.field,
             border: Border.all(
-              color: isDark ? const Color(0xFF333846) : const Color(0xFFDCE0E7),
+              color: isDark ? WorkbenchColors.actionRowBorderDark : WorkbenchColors.actionRowBorderLight,
             ),
           ),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(icon, size: 14, color: accentColor),
+              Icon(icon, size: WorkbenchIcons.s),
               const SizedBox(width: 5),
               Text(
                 label,
                 style: const TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w600,
+                  fontSize: WorkbenchType.body,
+                  fontWeight: AppFontWeight.semiBold,
                 ),
               ),
-              const SizedBox(width: 4),
+              AppSpacing.hXXS,
               Text(
                 shortcut,
-                style: const TextStyle(fontSize: 9, color: Colors.grey),
+                style: TextStyle(fontSize: WorkbenchType.micro, color: WorkbenchColors.mutedOf(context)),
               ),
             ],
           ),
@@ -1464,44 +1459,3 @@ class _QuickActionButton extends StatelessWidget {
   }
 }
 
-class _QuickIconActionButton extends StatelessWidget {
-  final IconData icon;
-  final String tooltip;
-  final VoidCallback onTap;
-  final bool isDestructive;
-
-  const _QuickIconActionButton({
-    required this.icon,
-    required this.tooltip,
-    required this.onTap,
-    this.isDestructive = false,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-
-    return Tooltip(
-      message: tooltip,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(8),
-        onTap: onTap,
-        child: Container(
-          padding: const EdgeInsets.all(7),
-          decoration: BoxDecoration(
-            color: isDark ? const Color(0xFF1E222D) : const Color(0xFFF1F3F6),
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(
-              color: isDark ? const Color(0xFF333846) : const Color(0xFFDCE0E7),
-            ),
-          ),
-          child: Icon(
-            icon,
-            size: 14,
-            color: isDestructive ? const Color(0xFFFF5555) : null,
-          ),
-        ),
-      ),
-    );
-  }
-}

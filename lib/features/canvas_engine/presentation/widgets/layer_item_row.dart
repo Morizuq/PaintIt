@@ -7,6 +7,7 @@ import 'package:paintit/features/canvas_engine/domain/models/primitives/circle_o
 import 'package:paintit/features/canvas_engine/domain/models/primitives/line_object.dart';
 import 'package:paintit/features/canvas_engine/domain/models/primitives/path_object.dart';
 import 'package:paintit/features/canvas_engine/domain/models/primitives/rectangle_object.dart';
+import 'package:paintit/shared/design_system/tokens/app_workbench.dart';
 
 /// Interactive row representing a single canvas layer in the hierarchy tree.
 ///
@@ -19,6 +20,7 @@ class LayerItemRow extends StatelessWidget {
   final bool isSelected;
   final bool isHidden;
   final bool isLocked;
+  final bool showSelectionBox;
   final void Function(bool additive) onSelect;
   final VoidCallback onToggleVisibility;
   final VoidCallback onToggleLock;
@@ -32,6 +34,7 @@ class LayerItemRow extends StatelessWidget {
     required this.isSelected,
     required this.isHidden,
     required this.isLocked,
+    this.showSelectionBox = false,
     required this.onSelect,
     required this.onToggleVisibility,
     required this.onToggleLock,
@@ -60,6 +63,21 @@ class LayerItemRow extends StatelessWidget {
     return obj.paintConfig.color;
   }
 
+  /// Compact size summary so same-type layers stay distinguishable.
+  String _describeSize(CanvasObject obj) {
+    if (obj is CircleObject) return 'R ${obj.radius.round()}';
+    if (obj is RectangleObject) {
+      return '${obj.size.width.round()}×${obj.size.height.round()}';
+    }
+    if (obj is ArcObject) {
+      return '${obj.size.width.round()}×${obj.size.height.round()}';
+    }
+    if (obj is LineObject) {
+      return '${(obj.end - obj.position).distance.round()}px';
+    }
+    return '${obj.bounds.width.round()}×${obj.bounds.height.round()}';
+  }
+
   bool _isAdditiveModifierPressed() {
     try {
       final kb = HardwareKeyboard.instance;
@@ -83,10 +101,11 @@ class LayerItemRow extends StatelessWidget {
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     Widget rowContent(bool isDropHovered) {
+      // Single neutral selected marking. Lime marks the drop target only.
       final Color activeFill = isSelected
-          ? (isDark ? const Color(0x1CB9FF66) : const Color(0x1470E000))
+          ? WorkbenchColors.selectedNeutral
           : (isDropHovered
-                ? (isDark ? const Color(0x15FFFFFF) : const Color(0x0C000000))
+                ? (isDark ? WorkbenchColors.dropHoverDark : WorkbenchColors.dropHoverLight)
                 : Colors.transparent);
 
       return Container(
@@ -96,81 +115,82 @@ class LayerItemRow extends StatelessWidget {
           6,
           1,
         ),
+        constraints: const BoxConstraints(
+          minHeight: WorkbenchMetrics.rowCompact,
+        ),
         decoration: BoxDecoration(
           color: activeFill,
-          borderRadius: BorderRadius.circular(6),
+          borderRadius: WorkbenchRadii.chip,
           border: isDropHovered
               ? const Border(
-                  bottom: BorderSide(color: Color(0xFFB9FF66), width: 2),
+                  bottom: BorderSide(color: WorkbenchColors.accent, width: WorkbenchBorders.selectionEdge),
                 )
-              : (isSelected
-                    ? const Border(
-                        left: BorderSide(color: Color(0xFFB9FF66), width: 3),
-                      )
-                    : null),
+              : null,
         ),
         child: Material(
           color: Colors.transparent,
           child: InkWell(
-            borderRadius: BorderRadius.circular(6),
+            borderRadius: WorkbenchRadii.chip,
             onTap: () => onSelect(_isAdditiveModifierPressed()),
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+              padding: const EdgeInsets.symmetric(horizontal: WorkbenchGaps.tight, vertical: AppSpacing.xxs),
               child: Row(
                 children: [
-                  // Multi-select Checkbox button
-                  Tooltip(
-                    message: isSelected ? 'Deselect Layer' : 'Add to Selection',
-                    child: GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTap: () => onSelect(true),
-                      child: Padding(
-                        padding: const EdgeInsets.all(2),
-                        child: Icon(
-                          isSelected
-                              ? Icons.check_box_rounded
-                              : Icons.check_box_outline_blank_rounded,
-                          size: 14,
-                          color: isSelected
-                              ? const Color(0xFFB9FF66)
-                              : const Color(0x35808080),
+                  // Multi-select Checkbox button: only while selecting
+                  if (showSelectionBox) ...[
+                    Tooltip(
+                      message: isSelected ? 'Deselect Layer' : 'Add to Selection',
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () => onSelect(true),
+                        child: Padding(
+                          padding: const EdgeInsets.all(WorkbenchGaps.hair),
+                          child: Icon(
+                            isSelected
+                                ? Icons.check_box_rounded
+                                : Icons.check_box_outline_blank_rounded,
+                            size: WorkbenchIcons.s,
+                            color: isSelected
+                                ? Theme.of(context).colorScheme.onSurface
+                                : WorkbenchColors.checkboxIdle,
+                          ),
                         ),
                       ),
                     ),
-                  ),
-                  const SizedBox(width: 3),
+                    const SizedBox(width: WorkbenchBorders.selectionRail),
+                  ],
 
                   // Shape type icon
                   Icon(
                     _resolveIcon(object),
-                    size: 14,
-                    color: isHidden ? Colors.grey : null,
+                    size: WorkbenchIcons.s,
+                    color: isHidden ? WorkbenchColors.muted : null,
                   ),
-                  const SizedBox(width: 6),
+                  WorkbenchGaps.hTight,
 
                   // Color Preview Dot
                   Container(
-                    width: 8,
-                    height: 8,
+                    width: WorkbenchMetrics.layerDot,
+                    height: WorkbenchMetrics.layerDot,
                     decoration: BoxDecoration(
                       color: previewColor,
                       shape: BoxShape.circle,
-                      border: Border.all(color: const Color(0x40808080)),
+                      border: Border.all(color: WorkbenchColors.dotRing),
                     ),
                   ),
-                  const SizedBox(width: 6),
+                  WorkbenchGaps.hTight,
 
                   // Layer Label
                   Expanded(
                     child: Text(
-                      _resolveTitle(object),
+                      '${_resolveTitle(object)} · ${_describeSize(object)}',
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        fontSize: 12,
+                        fontSize: WorkbenchType.subtitle,
                         fontWeight: isSelected
-                            ? FontWeight.w600
-                            : FontWeight.w400,
-                        color: isHidden ? Colors.grey : null,
+                            ? AppFontWeight.semiBold
+                            : AppFontWeight.regular,
+                        color: isHidden ? WorkbenchColors.muted : null,
                         decoration: isHidden
                             ? TextDecoration.lineThrough
                             : null,
@@ -181,10 +201,10 @@ class LayerItemRow extends StatelessWidget {
                   // Drag indicator affordance (subtle handle)
                   const Icon(
                     Icons.drag_indicator_rounded,
-                    size: 13,
-                    color: Color(0x30808080),
+                    size: WorkbenchIcons.s,
+                    color: WorkbenchColors.faintIcon,
                   ),
-                  const SizedBox(width: 4),
+                  AppSpacing.hXXS,
 
                   // Visibility Toggle
                   Tooltip(
@@ -193,18 +213,18 @@ class LayerItemRow extends StatelessWidget {
                       behavior: HitTestBehavior.opaque,
                       onTap: onToggleVisibility,
                       child: Padding(
-                        padding: const EdgeInsets.all(2),
+                        padding: const EdgeInsets.all(WorkbenchGaps.hair),
                         child: Icon(
                           isHidden
                               ? Icons.visibility_off_outlined
                               : Icons.visibility_outlined,
-                          size: 13,
-                          color: isHidden ? Colors.grey : null,
+                          size: WorkbenchIcons.s,
+                          color: isHidden ? WorkbenchColors.muted : null,
                         ),
                       ),
                     ),
                   ),
-                  const SizedBox(width: 4),
+                  AppSpacing.hXXS,
 
                   // Lock Toggle
                   Tooltip(
@@ -213,12 +233,12 @@ class LayerItemRow extends StatelessWidget {
                       behavior: HitTestBehavior.opaque,
                       onTap: onToggleLock,
                       child: Padding(
-                        padding: const EdgeInsets.all(2),
+                        padding: const EdgeInsets.all(WorkbenchGaps.hair),
                         child: Icon(
                           isLocked
                               ? Icons.lock_outline_rounded
                               : Icons.lock_open_rounded,
-                          size: 13,
+                          size: WorkbenchIcons.s,
                           color: isLocked ? Colors.amberAccent : null,
                         ),
                       ),
@@ -235,16 +255,16 @@ class LayerItemRow extends StatelessWidget {
     // Draggable feedback pill
     final feedbackWidget = Material(
       elevation: 10,
-      borderRadius: BorderRadius.circular(8),
-      color: isDark ? const Color(0xF0181A20) : Colors.white,
+      borderRadius: WorkbenchRadii.field,
+      color: isDark ? WorkbenchColors.selectedMenuDark : Colors.white,
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        padding: const EdgeInsets.symmetric(horizontal: AppSpacing.s, vertical: AppSpacing.xs),
         decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: const Color(0xFFB9FF66), width: 1.5),
+          borderRadius: WorkbenchRadii.field,
+          border: Border.all(color: WorkbenchColors.divider, width: WorkbenchBorders.medium),
           boxShadow: const [
             BoxShadow(
-              color: Color(0x40000000),
+              color: WorkbenchColors.scrim,
               blurRadius: 14,
               offset: Offset(0, 4),
             ),
@@ -255,15 +275,14 @@ class LayerItemRow extends StatelessWidget {
           children: [
             Icon(
               _resolveIcon(object),
-              size: 15,
-              color: const Color(0xFFB9FF66),
+              size: WorkbenchIcons.m,
             ),
-            const SizedBox(width: 8),
+            AppSpacing.hXS,
             Text(
               _resolveTitle(object),
               style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w700,
+                fontSize: WorkbenchType.body,
+                fontWeight: AppFontWeight.bold,
                 color: isDark ? Colors.white : Colors.black87,
               ),
             ),

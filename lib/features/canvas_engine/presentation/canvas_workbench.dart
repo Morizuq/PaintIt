@@ -23,6 +23,7 @@ import 'package:paintit/features/canvas_engine/presentation/widgets/inspector_pa
 import 'package:paintit/features/canvas_engine/presentation/widgets/keyboard_shortcuts_dialog.dart';
 import 'package:paintit/features/canvas_engine/presentation/widgets/layers_panel.dart';
 import 'package:paintit/features/canvas_engine/presentation/widgets/offscreen_beacon_overlay.dart';
+import 'package:paintit/shared/design_system/tokens/app_workbench.dart';
 
 /// The central workspace assembling isolated multi-layered CustomPainters,
 /// gesture surfaces, floating tools, offscreen beacon indicators, and HUD readouts.
@@ -291,10 +292,10 @@ class _CanvasWorkbenchState extends ConsumerState<CanvasWorkbench> {
     final scene = engineState.scene;
     final viewport = scene.viewport;
 
-    const Color backgroundColor = Color(0xFF0B0C0F);
-    const Color gridColor = Color(0x1F808080);
-    const Color axisColor = Color(0x59808080);
-    const Color selectionColor = Color(0xFFB9FF66);
+    const Color backgroundColor = WorkbenchColors.canvasBackground;
+    const Color gridColor = WorkbenchColors.divider;
+    const Color axisColor = WorkbenchColors.axis;
+    const Color selectionColor = WorkbenchColors.accent;
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -463,16 +464,16 @@ class _CanvasWorkbenchState extends ConsumerState<CanvasWorkbench> {
                     child: FloatingActionButton.small(
                       heroTag: 'mobile_layers_toggle',
                       tooltip: 'Layers',
-                      backgroundColor: const Color(0xFF1B1D24),
-                      foregroundColor: const Color(0xFFB9FF66),
-                      child: const Icon(Icons.layers, size: 18),
+                      backgroundColor: WorkbenchColors.fabDark,
+                      foregroundColor: WorkbenchColors.accent,
+                      child: const Icon(Icons.layers, size: WorkbenchIcons.l),
                       onPressed: () {
                         showModalBottomSheet(
                           context: context,
                           backgroundColor: Colors.transparent,
                           isScrollControlled: true,
                           builder: (context) => const Padding(
-                            padding: EdgeInsets.all(16),
+                            padding: EdgeInsets.all(AppSpacing.m),
                             child: LayersPanel(),
                           ),
                         );
@@ -554,12 +555,12 @@ class _StatusHud extends StatelessWidget {
     final int zoomPercent = (zoomScale * 100).round();
 
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      padding: const EdgeInsets.symmetric(horizontal: WorkbenchGaps.cozy, vertical: WorkbenchGaps.tight),
       decoration: BoxDecoration(
-        color: isDark ? const Color(0xCC171920) : const Color(0xCCFFFFFF),
-        borderRadius: BorderRadius.circular(10),
+        color: isDark ? WorkbenchColors.hudDark : WorkbenchColors.hudLight,
+        borderRadius: WorkbenchRadii.control,
         border: Border.all(
-          color: isDark ? const Color(0xFF282C35) : const Color(0xFFE2E4E8),
+          color: isDark ? WorkbenchColors.hairlineDark : WorkbenchColors.hairlineLight,
         ),
       ),
       child: Row(
@@ -568,15 +569,15 @@ class _StatusHud extends StatelessWidget {
           Tooltip(
             message: 'Zoom Out (Cmd -)',
             child: InkWell(
-              borderRadius: BorderRadius.circular(4),
+              borderRadius: WorkbenchRadii.base,
               onTap: onZoomOut,
               child: const Padding(
-                padding: EdgeInsets.all(2),
-                child: Icon(Icons.remove_rounded, size: 14),
+                padding: EdgeInsets.all(WorkbenchGaps.hair),
+                child: Icon(Icons.remove_rounded, size: WorkbenchIcons.s),
               ),
             ),
           ),
-          const SizedBox(width: 4),
+          AppSpacing.hXXS,
           PopupMenuButton<double>(
             tooltip: 'Zoom Presets',
             initialValue: zoomScale,
@@ -589,67 +590,67 @@ class _StatusHud extends StatelessWidget {
               PopupMenuItem(value: 4.00, child: Text('400%')),
             ],
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xxs, vertical: WorkbenchGaps.hair),
               child: Text(
                 '$zoomPercent%',
                 style: const TextStyle(
-                  fontSize: 12,
-                  fontFamily: 'monospace',
-                  fontWeight: FontWeight.w600,
+                  fontSize: WorkbenchType.body,
+                  fontFamily: WorkbenchType.mono,
+                  fontWeight: AppFontWeight.semiBold,
                 ),
               ),
             ),
           ),
-          const SizedBox(width: 4),
+          AppSpacing.hXXS,
           Tooltip(
             message: 'Zoom In (Cmd +)',
             child: InkWell(
-              borderRadius: BorderRadius.circular(4),
+              borderRadius: WorkbenchRadii.base,
               onTap: onZoomIn,
               child: const Padding(
-                padding: EdgeInsets.all(2),
-                child: Icon(Icons.add_rounded, size: 14),
+                padding: EdgeInsets.all(WorkbenchGaps.hair),
+                child: Icon(Icons.add_rounded, size: WorkbenchIcons.s),
               ),
             ),
           ),
-          const SizedBox(width: 6),
+          WorkbenchGaps.hTight,
           Tooltip(
             message: 'Fit All to Screen (F)',
             child: InkWell(
-              borderRadius: BorderRadius.circular(4),
+              borderRadius: WorkbenchRadii.base,
               onTap: onFitAll,
               child: const Padding(
-                padding: EdgeInsets.all(2),
-                child: Icon(Icons.fit_screen_rounded, size: 14),
+                padding: EdgeInsets.all(WorkbenchGaps.hair),
+                child: Icon(Icons.fit_screen_rounded, size: WorkbenchIcons.s),
               ),
             ),
           ),
-          const SizedBox(width: 8),
+          AppSpacing.hXS,
           Container(
-            width: 1,
+            width: WorkbenchBorders.thin,
             height: 14,
-            color: isDark ? const Color(0xFF282C35) : const Color(0xFFE2E4E8),
+            color: isDark ? WorkbenchColors.hairlineDark : WorkbenchColors.hairlineLight,
           ),
-          const SizedBox(width: 10),
+          WorkbenchGaps.hCozy,
           Text(
             '$objectCount ${objectCount == 1 ? "object" : "objects"}',
-            style: const TextStyle(fontSize: 12, color: Colors.grey),
+            style: const TextStyle(fontSize: WorkbenchType.body, color: WorkbenchColors.muted),
           ),
           if (selectedCount > 0) ...[
-            const SizedBox(width: 8),
+            AppSpacing.hXS,
             Tooltip(
               message: 'Focus Selected (Shift+2)',
               child: InkWell(
-                borderRadius: BorderRadius.circular(6),
+                borderRadius: WorkbenchRadii.chip,
                 onTap: onFitSelection,
                 child: Container(
                   padding: const EdgeInsets.symmetric(
-                    horizontal: 6,
-                    vertical: 2,
+                    horizontal: WorkbenchGaps.tight,
+                    vertical: WorkbenchGaps.hair,
                   ),
                   decoration: BoxDecoration(
-                    color: const Color(0xFFB9FF66).withValues(alpha: 0.2),
-                    borderRadius: BorderRadius.circular(6),
+                    color: WorkbenchColors.accentTint,
+                    borderRadius: WorkbenchRadii.chip,
                   ),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
@@ -657,16 +658,16 @@ class _StatusHud extends StatelessWidget {
                       Text(
                         '$selectedCount selected',
                         style: const TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
-                          color: Color(0xFFB9FF66),
+                          fontSize: WorkbenchType.caption,
+                          fontWeight: AppFontWeight.semiBold,
+                          color: WorkbenchColors.accent,
                         ),
                       ),
-                      const SizedBox(width: 3),
+                      const SizedBox(width: WorkbenchBorders.selectionRail),
                       const Icon(
                         Icons.center_focus_weak_rounded,
-                        size: 11,
-                        color: Color(0xFFB9FF66),
+                        size: WorkbenchIcons.xs,
+                        color: WorkbenchColors.accent,
                       ),
                     ],
                   ),
@@ -675,44 +676,44 @@ class _StatusHud extends StatelessWidget {
             ),
           ],
           if (statusNotice != null) ...[
-            const SizedBox(width: 8),
+            AppSpacing.hXS,
             Container(
-              width: 1,
+              width: WorkbenchBorders.thin,
               height: 14,
-              color: isDark ? const Color(0xFF282C35) : const Color(0xFFE2E4E8),
+              color: isDark ? WorkbenchColors.hairlineDark : WorkbenchColors.hairlineLight,
             ),
-            const SizedBox(width: 8),
+            AppSpacing.hXS,
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: WorkbenchGaps.hair),
               decoration: BoxDecoration(
-                color: const Color(0x33B9FF66),
-                borderRadius: BorderRadius.circular(6),
+                color: WorkbenchColors.accentTint,
+                borderRadius: WorkbenchRadii.chip,
               ),
               child: Text(
                 statusNotice!,
                 style: const TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w600,
-                  color: Color(0xFFB9FF66),
+                  fontSize: WorkbenchType.caption,
+                  fontWeight: AppFontWeight.semiBold,
+                  color: WorkbenchColors.accent,
                 ),
               ),
             ),
           ],
-          const SizedBox(width: 8),
+          AppSpacing.hXS,
           Container(
-            width: 1,
+            width: WorkbenchBorders.thin,
             height: 14,
-            color: isDark ? const Color(0xFF282C35) : const Color(0xFFE2E4E8),
+            color: isDark ? WorkbenchColors.hairlineDark : WorkbenchColors.hairlineLight,
           ),
-          const SizedBox(width: 8),
+          AppSpacing.hXS,
           Tooltip(
             message: 'Keyboard Shortcuts Reference (Cmd/Ctrl + /)',
             child: InkWell(
-              borderRadius: BorderRadius.circular(4),
+              borderRadius: WorkbenchRadii.base,
               onTap: () => KeyboardShortcutsDialog.show(context),
               child: const Padding(
-                padding: EdgeInsets.all(2),
-                child: Icon(Icons.keyboard, size: 14, color: Colors.grey),
+                padding: EdgeInsets.all(WorkbenchGaps.hair),
+                child: Icon(Icons.keyboard, size: WorkbenchIcons.s, color: WorkbenchColors.muted),
               ),
             ),
           ),

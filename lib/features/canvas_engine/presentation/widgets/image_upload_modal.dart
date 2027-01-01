@@ -25,6 +25,7 @@ import 'package:paintit/features/canvas_engine/domain/models/reference_image.dar
 import 'package:paintit/features/canvas_engine/domain/tools/polygon_tool.dart';
 import 'package:paintit/features/canvas_engine/domain/tools/select_tool.dart';
 import 'package:paintit/features/canvas_engine/presentation/widgets/code_preview_viewport.dart';
+import 'package:paintit/shared/design_system/tokens/app_workbench.dart';
 
 /// Modal that lets the user:
 /// 1. Import a raster image via drag-and-drop or file picker.
@@ -566,7 +567,6 @@ class _ImageUploadModalState extends ConsumerState<ImageUploadModal>
             children: [
               Icon(
                 Icons.auto_awesome_motion_rounded,
-                color: Color(0xFFB9FF66),
                 size: 22,
               ),
               SizedBox(width: 10),
@@ -798,7 +798,7 @@ class _ImageUploadModalState extends ConsumerState<ImageUploadModal>
                         height: 14,
                         child: CircularProgressIndicator(
                           strokeWidth: 2,
-                          color: Color(0xFF0B0C0F),
+                          color: WorkbenchColors.canvasBackground,
                         ),
                       )
                     : const Icon(Icons.auto_fix_high_rounded, size: 16),
@@ -941,7 +941,7 @@ class _ImageUploadModalState extends ConsumerState<ImageUploadModal>
                           height: 14,
                           child: CircularProgressIndicator(
                             strokeWidth: 2,
-                            color: Color(0xFF0B0C0F),
+                            color: WorkbenchColors.canvasBackground,
                           ),
                         )
                       : const Icon(Icons.auto_fix_high_rounded, size: 16),
@@ -1523,7 +1523,6 @@ class _ImageUploadModalState extends ConsumerState<ImageUploadModal>
                         const Icon(
                           Icons.auto_awesome_rounded,
                           size: 11,
-                          color: Color(0xFFB9FF66),
                         ),
                         const SizedBox(width: 4),
                         Flexible(
@@ -1559,7 +1558,7 @@ class _ImageUploadModalState extends ConsumerState<ImageUploadModal>
                       children: [
                         const CircularProgressIndicator(
                           strokeWidth: 2,
-                          color: Color(0xFFB9FF66),
+                          color: WorkbenchColors.accent,
                         ),
                         const SizedBox(height: 10),
                         Text(
@@ -2113,7 +2112,7 @@ class _ImageUploadModalState extends ConsumerState<ImageUploadModal>
               height: 14,
               child: CircularProgressIndicator(
                 strokeWidth: 2,
-                color: Color(0xFF0B0C0F),
+                color: WorkbenchColors.canvasBackground,
               ),
             )
           : const Icon(Icons.auto_awesome_rounded, size: 16),

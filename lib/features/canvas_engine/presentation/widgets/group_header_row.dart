@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:paintit/shared/design_system/tokens/app_workbench.dart';
 
 /// Interactive header row for a logical group in the Layers Panel.
 ///
@@ -14,6 +15,7 @@ class GroupHeaderRow extends StatefulWidget {
   final bool isCollapsed;
   final bool isHidden;
   final bool isLocked;
+  final bool showSelectionBox;
   final int depth;
   final VoidCallback onToggleCollapse;
   final VoidCallback onSelect;
@@ -34,6 +36,7 @@ class GroupHeaderRow extends StatefulWidget {
     required this.isCollapsed,
     required this.isHidden,
     required this.isLocked,
+    this.showSelectionBox = false,
     required this.onToggleCollapse,
     required this.onSelect,
     required this.onToggleVisibility,
@@ -143,42 +146,32 @@ class _GroupHeaderRowState extends State<GroupHeaderRow> {
         final bool isHovered = candidateData.isNotEmpty;
         final bool isDark = Theme.of(context).brightness == Brightness.dark;
 
+        // Single neutral selected marking for full and partial selection.
+        // The lime underline stays reserved for the drop target.
         final Color highlightColor = isHovered
-            ? (isDark ? const Color(0x15FFFFFF) : const Color(0x0C000000))
-            : (widget.isSelected
-                  ? (isDark ? const Color(0x1CB9FF66) : const Color(0x1470E000))
-                  : (widget.isPartiallySelected
-                        ? (isDark
-                              ? const Color(0x10B9FF66)
-                              : const Color(0x0A70E000))
-                        : Colors.transparent));
+            ? (isDark ? WorkbenchColors.dropHoverDark : WorkbenchColors.dropHoverLight)
+            : ((widget.isSelected || widget.isPartiallySelected)
+                  ? WorkbenchColors.selectedNeutral
+                  : Colors.transparent);
 
         return Container(
-          margin: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+          margin: const EdgeInsets.symmetric(horizontal: WorkbenchGaps.tight, vertical: WorkbenchGaps.hair),
+          constraints: const BoxConstraints(
+            minHeight: WorkbenchMetrics.rowCompact,
+          ),
           decoration: BoxDecoration(
             color: highlightColor,
-            borderRadius: BorderRadius.circular(6),
+            borderRadius: WorkbenchRadii.chip,
             border: isHovered
                 ? const Border(
-                    bottom: BorderSide(color: Color(0xFFB9FF66), width: 2),
+                    bottom: BorderSide(color: WorkbenchColors.accent, width: WorkbenchBorders.selectionEdge),
                   )
-                : (widget.isSelected
-                      ? const Border(
-                          left: BorderSide(color: Color(0xFFB9FF66), width: 3),
-                        )
-                      : (widget.isPartiallySelected
-                            ? const Border(
-                                left: BorderSide(
-                                  color: Color(0x66B9FF66),
-                                  width: 3,
-                                ),
-                              )
-                            : null)),
+                : null,
           ),
           child: Material(
             color: Colors.transparent,
             child: InkWell(
-              borderRadius: BorderRadius.circular(6),
+              borderRadius: WorkbenchRadii.chip,
               onTap: _isEditing ? null : _handleGroupTap,
               child: Padding(
                 padding: EdgeInsets.only(
@@ -189,58 +182,59 @@ class _GroupHeaderRowState extends State<GroupHeaderRow> {
                 ),
                 child: Row(
                   children: [
-                    // Multi-select Checkbox button for group
-                    Tooltip(
-                      message: widget.isSelected
-                          ? 'Deselect Group'
-                          : 'Add Group to Selection',
-                      child: GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onTap: widget.onSelect,
-                        child: Padding(
-                          padding: const EdgeInsets.all(2),
-                          child: Icon(
-                            widget.isSelected
-                                ? Icons.check_box_rounded
-                                : (widget.isPartiallySelected
-                                      ? Icons.indeterminate_check_box_rounded
-                                      : Icons.check_box_outline_blank_rounded),
-                            size: 14,
-                            color:
-                                (widget.isSelected ||
-                                    widget.isPartiallySelected)
-                                ? const Color(0xFFB9FF66)
-                                : const Color(0x35808080),
+                    // Multi-select Checkbox button for group: only while selecting
+                    if (widget.showSelectionBox) ...[
+                      Tooltip(
+                        message: widget.isSelected
+                            ? 'Deselect Group'
+                            : 'Add Group to Selection',
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: widget.onSelect,
+                          child: Padding(
+                            padding: const EdgeInsets.all(WorkbenchGaps.hair),
+                            child: Icon(
+                              widget.isSelected
+                                  ? Icons.check_box_rounded
+                                  : (widget.isPartiallySelected
+                                        ? Icons.indeterminate_check_box_rounded
+                                        : Icons.check_box_outline_blank_rounded),
+                              size: WorkbenchIcons.s,
+                              color:
+                                  (widget.isSelected ||
+                                      widget.isPartiallySelected)
+                                  ? Theme.of(context).colorScheme.onSurface
+                                  : WorkbenchColors.checkboxIdle,
+                            ),
                           ),
                         ),
                       ),
-                    ),
-                    const SizedBox(width: 3),
+                      const SizedBox(width: WorkbenchBorders.selectionRail),
+                    ],
 
                     // Expand/Collapse Chevron
                     GestureDetector(
                       behavior: HitTestBehavior.opaque,
                       onTap: widget.onToggleCollapse,
                       child: Padding(
-                        padding: const EdgeInsets.all(2),
+                        padding: const EdgeInsets.all(WorkbenchGaps.hair),
                         child: Icon(
                           widget.isCollapsed
                               ? Icons.chevron_right_rounded
                               : Icons.keyboard_arrow_down_rounded,
-                          size: 16,
+                          size: WorkbenchIcons.m,
                         ),
                       ),
                     ),
-                    const SizedBox(width: 4),
+                    AppSpacing.hXXS,
 
                     Icon(
                       widget.isCollapsed
                           ? Icons.folder_rounded
                           : Icons.folder_open_rounded,
-                      size: 16,
-                      color: const Color(0xFFB9FF66),
+                      size: WorkbenchIcons.m,
                     ),
-                    const SizedBox(width: 6),
+                    WorkbenchGaps.hTight,
 
                     // Editable Group Title
                     Expanded(
@@ -261,27 +255,27 @@ class _GroupHeaderRowState extends State<GroupHeaderRow> {
                                   controller: _textController,
                                   focusNode: _focusNode,
                                   style: const TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w600,
+                                    fontSize: WorkbenchType.body,
+                                    fontWeight: AppFontWeight.semiBold,
                                   ),
                                   decoration: InputDecoration(
                                     isDense: true,
                                     contentPadding: const EdgeInsets.symmetric(
-                                      horizontal: 6,
-                                      vertical: 2,
+                                      horizontal: WorkbenchGaps.tight,
+                                      vertical: WorkbenchGaps.hair,
                                     ),
                                     border: OutlineInputBorder(
-                                      borderRadius: BorderRadius.circular(4),
+                                      borderRadius: WorkbenchRadii.base,
                                       borderSide: const BorderSide(
-                                        color: Color(0xFFB9FF66),
-                                        width: 1,
+                                        color: WorkbenchColors.divider,
+                                        width: WorkbenchBorders.thin,
                                       ),
                                     ),
                                     focusedBorder: OutlineInputBorder(
-                                      borderRadius: BorderRadius.circular(4),
+                                      borderRadius: WorkbenchRadii.base,
                                       borderSide: const BorderSide(
-                                        color: Color(0xFFB9FF66),
-                                        width: 1.5,
+                                        color: WorkbenchColors.accent,
+                                        width: WorkbenchBorders.medium,
                                       ),
                                     ),
                                   ),
@@ -296,30 +290,29 @@ class _GroupHeaderRowState extends State<GroupHeaderRow> {
                                     '${widget.groupName} (${widget.memberCount})',
                                     overflow: TextOverflow.ellipsis,
                                     style: TextStyle(
-                                      fontSize: 12,
+                                      fontSize: WorkbenchType.subtitle,
                                       fontWeight: widget.isSelected
-                                          ? FontWeight.w700
-                                          : FontWeight.w600,
+                                          ? AppFontWeight.bold
+                                          : AppFontWeight.semiBold,
                                     ),
                                   ),
                                 ),
                                 if (isHovered) ...[
-                                  const SizedBox(width: 6),
+                                  WorkbenchGaps.hTight,
                                   Container(
                                     padding: const EdgeInsets.symmetric(
                                       horizontal: 5,
                                       vertical: 1.5,
                                     ),
-                                    decoration: BoxDecoration(
-                                      color: const Color(0xFFB9FF66),
-                                      borderRadius: BorderRadius.circular(4),
+                                    decoration: const BoxDecoration(
+                                      color: WorkbenchColors.selectedNeutral,
+                                      borderRadius: WorkbenchRadii.base,
                                     ),
                                     child: const Text(
                                       '+ Drop',
                                       style: TextStyle(
-                                        fontSize: 9,
-                                        fontWeight: FontWeight.w700,
-                                        color: Colors.black,
+                                        fontSize: WorkbenchType.hint,
+                                        fontWeight: AppFontWeight.bold,
                                       ),
                                     ),
                                   ),
@@ -336,16 +329,16 @@ class _GroupHeaderRowState extends State<GroupHeaderRow> {
                           behavior: HitTestBehavior.opaque,
                           onTap: _startEditing,
                           child: const Padding(
-                            padding: EdgeInsets.all(2),
+                            padding: EdgeInsets.all(WorkbenchGaps.hair),
                             child: Icon(
                               Icons.edit_outlined,
-                              size: 13,
-                              color: Color(0x80808080),
+                              size: WorkbenchIcons.s,
+                              color: WorkbenchColors.dragHint,
                             ),
                           ),
                         ),
                       ),
-                      const SizedBox(width: 2),
+                      const SizedBox(width: WorkbenchBorders.selectionEdge),
                     ],
 
                     // Visibility Toggle
@@ -355,18 +348,18 @@ class _GroupHeaderRowState extends State<GroupHeaderRow> {
                         behavior: HitTestBehavior.opaque,
                         onTap: widget.onToggleVisibility,
                         child: Padding(
-                          padding: const EdgeInsets.all(2),
+                          padding: const EdgeInsets.all(WorkbenchGaps.hair),
                           child: Icon(
                             widget.isHidden
                                 ? Icons.visibility_off_outlined
                                 : Icons.visibility_outlined,
-                            size: 14,
-                            color: widget.isHidden ? Colors.grey : null,
+                            size: WorkbenchIcons.s,
+                            color: widget.isHidden ? WorkbenchColors.muted : null,
                           ),
                         ),
                       ),
                     ),
-                    const SizedBox(width: 4),
+                    AppSpacing.hXXS,
 
                     // Lock Toggle
                     Tooltip(
@@ -375,12 +368,12 @@ class _GroupHeaderRowState extends State<GroupHeaderRow> {
                         behavior: HitTestBehavior.opaque,
                         onTap: widget.onToggleLock,
                         child: Padding(
-                          padding: const EdgeInsets.all(2),
+                          padding: const EdgeInsets.all(WorkbenchGaps.hair),
                           child: Icon(
                             widget.isLocked
                                 ? Icons.lock_outline_rounded
                                 : Icons.lock_open_rounded,
-                            size: 14,
+                            size: WorkbenchIcons.s,
                             color: widget.isLocked ? Colors.amberAccent : null,
                           ),
                         ),
@@ -401,14 +394,14 @@ class _GroupHeaderRowState extends State<GroupHeaderRow> {
       feedback: Material(
         color: Colors.transparent,
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          padding: const EdgeInsets.symmetric(horizontal: WorkbenchGaps.cozy, vertical: WorkbenchGaps.tight),
           decoration: BoxDecoration(
-            color: const Color(0xE01E222B),
-            borderRadius: BorderRadius.circular(6),
-            border: Border.all(color: const Color(0xFFB9FF66), width: 1.5),
+            color: WorkbenchColors.rowMenu,
+            borderRadius: WorkbenchRadii.chip,
+            border: Border.all(color: WorkbenchColors.divider, width: WorkbenchBorders.medium),
             boxShadow: const [
               BoxShadow(
-                color: Color(0x40000000),
+                color: WorkbenchColors.scrim,
                 blurRadius: 8,
                 offset: Offset(0, 3),
               ),
@@ -417,13 +410,13 @@ class _GroupHeaderRowState extends State<GroupHeaderRow> {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Icon(Icons.folder, size: 14, color: Color(0xFFB9FF66)),
-              const SizedBox(width: 6),
+              const Icon(Icons.folder, size: WorkbenchIcons.s),
+              WorkbenchGaps.hTight,
               Text(
                 widget.groupName,
                 style: const TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
+                  fontSize: WorkbenchType.body,
+                  fontWeight: AppFontWeight.semiBold,
                   color: Colors.white,
                 ),
               ),

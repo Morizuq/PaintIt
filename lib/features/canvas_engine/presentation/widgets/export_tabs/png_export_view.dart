@@ -5,6 +5,7 @@ import 'package:paintit/features/canvas_engine/application/canvas_file_saver.dar
 import 'package:paintit/features/canvas_engine/application/raster_image_exporter.dart';
 import 'package:paintit/features/canvas_engine/domain/models/canvas_object.dart';
 import 'package:paintit/features/canvas_engine/domain/models/canvas_scene.dart';
+import 'package:paintit/shared/design_system/tokens/app_workbench.dart';
 
 /// Presentation tab dedicated to rendering, previewing, and downloading raster PNG images.
 class PngExportView extends StatefulWidget {
@@ -222,10 +223,10 @@ class _PngExportViewState extends State<PngExportView> {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
         decoration: BoxDecoration(
-          color: active ? accent : Colors.transparent,
+          color: active ? WorkbenchColors.selectedNeutral : Colors.transparent,
           borderRadius: BorderRadius.circular(6),
           border: Border.all(
-            color: active ? accent : (isDark ? Colors.white24 : Colors.black26),
+            color: active ? WorkbenchColors.divider : (isDark ? Colors.white24 : Colors.black26),
           ),
         ),
         child: Text(
@@ -233,7 +234,7 @@ class _PngExportViewState extends State<PngExportView> {
           style: TextStyle(
             fontSize: 11,
             fontWeight: active ? FontWeight.w700 : FontWeight.w500,
-            color: active ? const Color(0xFF0B0C0F) : (isDark ? Colors.white70 : Colors.black87),
+            color: isDark ? Colors.white70 : Colors.black87,
           ),
         ),
       ),
@@ -252,10 +253,10 @@ class _PngExportViewState extends State<PngExportView> {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
         decoration: BoxDecoration(
-          color: active ? accent : Colors.transparent,
+          color: active ? WorkbenchColors.selectedNeutral : Colors.transparent,
           borderRadius: BorderRadius.circular(6),
           border: Border.all(
-            color: active ? accent : (isDark ? Colors.white24 : Colors.black26),
+            color: active ? WorkbenchColors.divider : (isDark ? Colors.white24 : Colors.black26),
           ),
         ),
         child: Text(
@@ -263,7 +264,7 @@ class _PngExportViewState extends State<PngExportView> {
           style: TextStyle(
             fontSize: 11,
             fontWeight: active ? FontWeight.w700 : FontWeight.w500,
-            color: active ? const Color(0xFF0B0C0F) : (isDark ? Colors.white70 : Colors.black87),
+            color: isDark ? Colors.white70 : Colors.black87,
           ),
         ),
       ),

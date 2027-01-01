@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:paintit/features/canvas_engine/application/canvas_controller.dart';
 import 'package:paintit/features/canvas_engine/domain/models/canvas_object.dart';
 import 'package:paintit/features/canvas_engine/domain/models/canvas_scene.dart';
+import 'package:paintit/shared/design_system/tokens/app_workbench.dart';
 import 'group_header_row.dart';
 import 'layer_item_row.dart';
 
@@ -50,23 +51,18 @@ class _LayersPanelState extends ConsumerState<LayersPanel> {
       );
     }
 
-    final bool canGroup = scene.selectedIds.length >= 2;
-    final bool canUngroup = scene.groups.values.any(
-      (members) => members.any(scene.selectedIds.contains),
-    );
-
     return Container(
-      width: 260,
-      constraints: const BoxConstraints(maxHeight: 580),
+      width: WorkbenchMetrics.panelWidth,
+      constraints: BoxConstraints(maxHeight: WorkbenchMetrics.layersMaxHeight),
       decoration: BoxDecoration(
-        color: isDark ? const Color(0xF0111318) : const Color(0xF8FFFFFF),
-        borderRadius: BorderRadius.circular(12),
+        color: isDark ? WorkbenchColors.layersDark : WorkbenchColors.layersLight,
+        borderRadius: WorkbenchRadii.panel,
         border: Border.all(
-          color: isDark ? const Color(0xFF282C35) : const Color(0xFFE2E4E8),
+          color: isDark ? WorkbenchColors.hairlineDark : WorkbenchColors.hairlineLight,
         ),
         boxShadow: const [
           BoxShadow(
-            color: Color(0x33000000),
+            color: WorkbenchColors.shadow,
             blurRadius: 16,
             offset: Offset(0, 6),
           ),
@@ -79,36 +75,10 @@ class _LayersPanelState extends ConsumerState<LayersPanel> {
           // Header Bar
           _LayersHeader(
             objectCount: scene.objects.length,
-            groupCount: scene.groups.length,
-            canGroup: canGroup,
-            canUngroup: canUngroup,
-            onGroup: controller.groupSelected,
-            onUngroup: controller.ungroupSelected,
             onSelectAll: controller.selectAll,
             onToggleCollapse: widget.onToggleCollapse,
           ),
-          if (scene.objects.isNotEmpty)
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-              color: const Color(0x0C808080),
-              child: const Row(
-                children: [
-                  Icon(
-                    Icons.info_outline_rounded,
-                    size: 11,
-                    color: Colors.grey,
-                  ),
-                  SizedBox(width: 5),
-                  Expanded(
-                    child: Text(
-                      'Drag layers into groups or to reorder',
-                      style: TextStyle(fontSize: 10, color: Colors.grey),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          const Divider(height: 1, color: Color(0x1F808080)),
+          const Divider(height: 1, color: WorkbenchColors.divider),
 
           // Layer Tree List
           Expanded(
@@ -144,12 +114,11 @@ class _LayersPanelState extends ConsumerState<LayersPanel> {
           ),
 
           // Footer Quick Ordering Actions
-          const Divider(height: 1, color: Color(0x1F808080)),
+          const Divider(height: 1, color: WorkbenchColors.divider),
           _LayersFooter(
             canReorder: scene.selectedIds.isNotEmpty,
             onBringForward: controller.bringForward,
             onSendBackward: controller.sendBackward,
-            onSelectAll: controller.selectAll,
             onDelete: controller.deleteSelected,
           ),
         ],
@@ -170,14 +139,14 @@ class _CollapsedLayersPill extends StatelessWidget {
 
     return Container(
       decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF111318) : Colors.white,
-        borderRadius: BorderRadius.circular(12),
+        color: isDark ? WorkbenchColors.inspectorDark : Colors.white,
+        borderRadius: WorkbenchRadii.panel,
         border: Border.all(
-          color: isDark ? const Color(0xFF282C35) : const Color(0xFFE2E4E8),
+          color: isDark ? WorkbenchColors.hairlineDark : WorkbenchColors.hairlineLight,
         ),
         boxShadow: const [
           BoxShadow(
-            color: Color(0x24000000),
+            color: WorkbenchColors.shadowSoft,
             blurRadius: 10,
             offset: Offset(0, 4),
           ),
@@ -186,32 +155,31 @@ class _CollapsedLayersPill extends StatelessWidget {
       child: Tooltip(
         message: 'Expand Layers Panel',
         child: InkWell(
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: WorkbenchRadii.panel,
           onTap: onExpand,
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
+            padding: const EdgeInsets.symmetric(horizontal: WorkbenchGaps.cozy, vertical: AppSpacing.s),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const Icon(Icons.layers, size: 20),
+                const Icon(Icons.layers, size: WorkbenchIcons.xl),
 
                 if (objectCount > 0) ...[
-                  const SizedBox(height: 6),
+                  WorkbenchGaps.vTight,
                   Container(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 5,
-                      vertical: 2,
+                      vertical: WorkbenchGaps.hair,
                     ),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFB9FF66),
-                      borderRadius: BorderRadius.circular(10),
+                    decoration: const BoxDecoration(
+                      color: WorkbenchColors.selectedNeutral,
+                      borderRadius: WorkbenchRadii.control,
                     ),
                     child: Text(
                       '$objectCount',
                       style: const TextStyle(
-                        fontSize: 10,
-                        fontWeight: FontWeight.w700,
-                        color: Colors.black,
+                        fontSize: WorkbenchType.micro,
+                        fontWeight: AppFontWeight.bold,
                       ),
                     ),
                   ),
@@ -227,94 +195,65 @@ class _CollapsedLayersPill extends StatelessWidget {
 
 class _LayersHeader extends StatelessWidget {
   final int objectCount;
-  final int groupCount;
-  final bool canGroup;
-  final bool canUngroup;
-  final VoidCallback onGroup;
-  final VoidCallback onUngroup;
   final VoidCallback onSelectAll;
   final VoidCallback? onToggleCollapse;
 
   const _LayersHeader({
     required this.objectCount,
-    required this.groupCount,
-    required this.canGroup,
-    required this.canUngroup,
-    required this.onGroup,
-    required this.onUngroup,
     required this.onSelectAll,
     this.onToggleCollapse,
   });
 
   @override
   Widget build(BuildContext context) {
+    final bool hasObjects = objectCount > 0;
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
       child: Row(
         children: [
-          const Icon(Icons.layers, size: 15, color: Color(0xFFB9FF66)),
-          const SizedBox(width: 6),
+          const Icon(Icons.layers, size: WorkbenchIcons.m),
+          WorkbenchGaps.hTight,
           const Text(
             'Layers',
             style: TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w700,
-              letterSpacing: -0.2,
+              fontSize: WorkbenchType.subtitle,
+              fontWeight: AppFontWeight.bold,
+              letterSpacing: WorkbenchType.trackingTight,
             ),
           ),
-          if (objectCount > 0) ...[
-            const SizedBox(width: 6),
+          if (hasObjects) ...[
+            WorkbenchGaps.hTight,
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
-              decoration: BoxDecoration(
-                color: const Color(0x22808080),
-                borderRadius: BorderRadius.circular(8),
+              decoration: const BoxDecoration(
+                color: WorkbenchColors.countBadge,
+                borderRadius: WorkbenchRadii.field,
               ),
               child: Text(
                 '$objectCount',
                 style: const TextStyle(
-                  fontSize: 10,
-                  fontWeight: FontWeight.w600,
+                  fontSize: WorkbenchType.micro,
+                  fontWeight: AppFontWeight.semiBold,
                 ),
               ),
             ),
           ],
           const Spacer(),
-          // Select All Button (⌘A)
+          // Select All Button (⌘A): the one home for select all
           _CompactHeaderButton(
             tooltip: 'Select All (⌘A)',
             icon: Icons.select_all_rounded,
-            iconColor: objectCount > 0
-                ? const Color(0xFFB9FF66)
-                : const Color(0x30808080),
-            onTap: objectCount > 0 ? onSelectAll : null,
-          ),
-          const SizedBox(width: 2),
-          // Group Selection Button (⌘G)
-          _CompactHeaderButton(
-            tooltip: 'Group Selection (⌘G)',
-            icon: Icons.workspaces_rounded,
-            iconColor: canGroup
-                ? const Color(0xFFB9FF66)
-                : const Color(0x30808080),
-            onTap: canGroup ? onGroup : null,
-          ),
-          const SizedBox(width: 2),
-          // Ungroup Selection Button (⌘⇧G)
-          _CompactHeaderButton(
-            tooltip: 'Ungroup (⌘⇧G)',
-            icon: Icons.workspaces_outline,
-            iconColor: canUngroup
-                ? Colors.amberAccent
-                : const Color(0x30808080),
-            onTap: canUngroup ? onUngroup : null,
+            iconColor: hasObjects
+                ? Theme.of(context).colorScheme.onSurface
+                : WorkbenchColors.faintIcon,
+            onTap: hasObjects ? onSelectAll : null,
           ),
           if (onToggleCollapse != null) ...[
-            const SizedBox(width: 2),
+            const SizedBox(width: WorkbenchGaps.tight),
             _CompactHeaderButton(
               tooltip: 'Collapse Layers Panel',
               icon: Icons.chevron_left_rounded,
-              iconColor: Colors.grey,
+              iconColor: WorkbenchColors.muted,
               onTap: onToggleCollapse,
             ),
           ],
@@ -342,11 +281,16 @@ class _CompactHeaderButton extends StatelessWidget {
     return Tooltip(
       message: tooltip,
       child: InkWell(
-        borderRadius: BorderRadius.circular(4),
+        borderRadius: WorkbenchRadii.base,
         onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.all(4),
-          child: Icon(icon, size: 16, color: iconColor),
+        child: Container(
+          constraints: const BoxConstraints(
+            minWidth: WorkbenchMetrics.rowCompact,
+            minHeight: WorkbenchMetrics.rowCompact,
+          ),
+          alignment: Alignment.center,
+          padding: const EdgeInsets.all(AppSpacing.xxs),
+          child: Icon(icon, size: WorkbenchIcons.m, color: iconColor),
         ),
       ),
     );
@@ -426,6 +370,7 @@ class _LayerHierarchyTree extends StatelessWidget {
         isCollapsed: isGroupCollapsed,
         isHidden: isGroupHidden,
         isLocked: isGroupLocked,
+        showSelectionBox: scene.selectedIds.isNotEmpty,
         onToggleCollapse: () => onToggleGroupExpansion(groupId),
         onSelect: () => onSelectGroup(groupId),
         onToggleVisibility: () => onToggleGroupVisibility(groupId),
@@ -463,6 +408,7 @@ class _LayerHierarchyTree extends StatelessWidget {
           LayerItemRow(
             key: ValueKey(member.id),
             object: member,
+            showSelectionBox: scene.selectedIds.isNotEmpty,
             isIndented: true,
             depth: depth + 1,
             isSelected: scene.selectedIds.contains(member.id),
@@ -512,6 +458,7 @@ class _LayerHierarchyTree extends StatelessWidget {
           LayerItemRow(
             key: ValueKey(object.id),
             object: object,
+            showSelectionBox: scene.selectedIds.isNotEmpty,
             isIndented: false,
             depth: 0,
             isSelected: scene.selectedIds.contains(object.id),
@@ -546,28 +493,27 @@ class _LayerHierarchyTree extends StatelessWidget {
         builder: (context, candidateData, rejectedData) {
           if (candidateData.isNotEmpty) {
             return Container(
-              margin: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-              padding: const EdgeInsets.symmetric(vertical: 8),
+              margin: const EdgeInsets.symmetric(horizontal: WorkbenchGaps.cozy, vertical: WorkbenchGaps.tight),
+              padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
               decoration: BoxDecoration(
-                color: const Color(0x20B9FF66),
-                borderRadius: BorderRadius.circular(6),
-                border: Border.all(color: const Color(0xFFB9FF66), width: 1.5),
+                color: WorkbenchColors.groupDropFill,
+                borderRadius: WorkbenchRadii.chip,
+                border: Border.all(color: WorkbenchColors.accent, width: WorkbenchBorders.medium),
               ),
-              child: const Row(
+              child: Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
                   Icon(
                     Icons.arrow_downward_rounded,
-                    size: 14,
-                    color: Color(0xFFB9FF66),
+                    size: WorkbenchIcons.s,
+                    color: Theme.of(context).colorScheme.onSurface,
                   ),
-                  SizedBox(width: 4),
+                  AppSpacing.hXXS,
                   Text(
                     'Drop here to move out of group',
                     style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w700,
-                      color: Color(0xFFB9FF66),
+                      fontSize: WorkbenchType.body,
+                      fontWeight: AppFontWeight.bold,
                     ),
                   ),
                 ],
@@ -579,9 +525,10 @@ class _LayerHierarchyTree extends StatelessWidget {
       ),
     );
 
-    return ListView(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      children: items,
+    return ListView.builder(
+      padding: const EdgeInsets.symmetric(vertical: AppSpacing.xxs),
+      itemCount: items.length,
+      itemBuilder: (context, index) => items[index],
     );
   }
 }
@@ -593,25 +540,25 @@ class _EmptyLayersNotice extends StatelessWidget {
   Widget build(BuildContext context) {
     return const Center(
       child: Padding(
-        padding: EdgeInsets.all(20),
+        padding: EdgeInsets.all(WorkbenchGaps.roomy),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             Icon(
               Icons.layers_clear_outlined,
-              size: 32,
-              color: Color(0x40808080),
+              size: WorkbenchIcons.feature,
+              color: WorkbenchColors.dotRing,
             ),
-            SizedBox(height: 10),
+            WorkbenchGaps.vCozy,
             Text(
               'No Layers',
-              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+              style: TextStyle(fontSize: WorkbenchType.subtitle, fontWeight: AppFontWeight.semiBold),
             ),
-            SizedBox(height: 4),
+            AppSpacing.vXXS,
             Text(
               'Draw shapes to create layers',
               textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 11, color: Colors.grey),
+              style: TextStyle(fontSize: WorkbenchType.body, color: WorkbenchColors.muted),
             ),
           ],
         ),
@@ -624,21 +571,19 @@ class _LayersFooter extends StatelessWidget {
   final bool canReorder;
   final VoidCallback onBringForward;
   final VoidCallback onSendBackward;
-  final VoidCallback onSelectAll;
   final VoidCallback onDelete;
 
   const _LayersFooter({
     required this.canReorder,
     required this.onBringForward,
     required this.onSendBackward,
-    required this.onSelectAll,
     required this.onDelete,
   });
 
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xs, vertical: WorkbenchGaps.tight),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceAround,
         children: [
@@ -660,16 +605,6 @@ class _LayersFooter extends StatelessWidget {
               visualDensity: VisualDensity.compact,
               icon: const Icon(Icons.arrow_downward_rounded),
               onPressed: canReorder ? onSendBackward : null,
-            ),
-          ),
-          Tooltip(
-            message: 'Select All (⌘A)',
-            child: IconButton(
-              iconSize: 16,
-              splashRadius: 14,
-              visualDensity: VisualDensity.compact,
-              icon: const Icon(Icons.select_all_rounded),
-              onPressed: onSelectAll,
             ),
           ),
           Tooltip(

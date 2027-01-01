@@ -184,9 +184,7 @@ class _CodePreviewViewportState extends State<CodePreviewViewport> {
                   Icon(
                     Icons.speed_rounded,
                     size: 14,
-                    color: widget.isDark
-                        ? const Color(0xFFB9FF66)
-                        : const Color(0xFF2E7D32),
+                    color: widget.isDark ? Colors.white70 : Colors.black87,
                   ),
                   const SizedBox(width: 8),
                   Expanded(
@@ -217,9 +215,8 @@ class _CodePreviewViewportState extends State<CodePreviewViewport> {
                         style: TextStyle(
                           fontSize: 10.5,
                           fontWeight: FontWeight.w600,
-                          color: widget.isDark
-                              ? const Color(0xFFB9FF66)
-                              : const Color(0xFF1B5E20),
+                          decoration: TextDecoration.underline,
+                          color: widget.isDark ? Colors.white70 : Colors.black87,
                         ),
                       ),
                     ),

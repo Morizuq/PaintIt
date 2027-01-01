@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:paintit/features/canvas_engine/application/canvas_controller.dart';
 import 'package:paintit/features/canvas_engine/domain/models/canvas_object.dart';
 import 'package:paintit/features/canvas_engine/domain/models/canvas_viewport.dart';
+import 'package:paintit/shared/design_system/tokens/app_workbench.dart';
 
 /// Floating interactive mini-map widget showing scene overview and camera viewport box.
 class CanvasMinimap extends ConsumerStatefulWidget {
@@ -26,19 +27,19 @@ class _CanvasMinimapState extends ConsumerState<CanvasMinimap> {
     final controller = ref.read(canvasControllerProvider.notifier);
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
-    const accentColor = Color(0xFFB9FF66);
+    const accentColor = WorkbenchColors.accent;
 
     if (!_isExpanded) {
       return Container(
         decoration: BoxDecoration(
-          color: isDark ? const Color(0xDD171920) : const Color(0xEEFFFFFF),
-          borderRadius: BorderRadius.circular(10),
+          color: isDark ? WorkbenchColors.minimapDark : WorkbenchColors.minimapLight,
+          borderRadius: WorkbenchRadii.control,
           border: Border.all(
-            color: isDark ? const Color(0xFF282C35) : const Color(0xFFE2E4E8),
+            color: isDark ? WorkbenchColors.hairlineDark : WorkbenchColors.hairlineLight,
           ),
           boxShadow: const [
             BoxShadow(
-              color: Color(0x33000000),
+              color: WorkbenchColors.shadow,
               blurRadius: 10,
               offset: Offset(0, 4),
             ),
@@ -47,7 +48,7 @@ class _CanvasMinimapState extends ConsumerState<CanvasMinimap> {
         child: Tooltip(
           message: 'Show Mini-Map Navigator',
           child: IconButton(
-            icon: const Icon(Icons.map_outlined, size: 18),
+            icon: const Icon(Icons.map_outlined, size: WorkbenchIcons.l),
             onPressed: () => setState(() => _isExpanded = true),
           ),
         ),
@@ -62,17 +63,17 @@ class _CanvasMinimapState extends ConsumerState<CanvasMinimap> {
     final Rect totalWorldRect = sceneBounds.expandToInclude(visibleRect).inflate(100);
 
     return Container(
-      width: 200,
-      height: 160,
+      width: WorkbenchMetrics.minimapWidth,
+      height: WorkbenchMetrics.minimapHeight,
       decoration: BoxDecoration(
-        color: isDark ? const Color(0xEE111318) : const Color(0xF8FFFFFF),
-        borderRadius: BorderRadius.circular(14),
+        color: isDark ? WorkbenchColors.navigatorDark : WorkbenchColors.layersLight,
+        borderRadius: WorkbenchRadii.overlay,
         border: Border.all(
-          color: isDark ? const Color(0xFF282C35) : const Color(0xFFE2E4E8),
+          color: isDark ? WorkbenchColors.hairlineDark : WorkbenchColors.hairlineLight,
         ),
         boxShadow: const [
           BoxShadow(
-            color: Color(0x44000000),
+            color: WorkbenchColors.shadowStrong,
             blurRadius: 16,
             offset: Offset(0, 6),
           ),
@@ -88,14 +89,14 @@ class _CanvasMinimapState extends ConsumerState<CanvasMinimap> {
               children: [
                 const Row(
                   children: [
-                    Icon(Icons.explore_outlined, size: 14, color: Colors.grey),
-                    SizedBox(width: 4),
+                    Icon(Icons.explore_outlined, size: WorkbenchIcons.s, color: WorkbenchColors.muted),
+                    AppSpacing.hXXS,
                     Text(
                       'Navigator',
                       style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: -0.2,
+                        fontSize: WorkbenchType.caption,
+                        fontWeight: AppFontWeight.bold,
+                        letterSpacing: WorkbenchType.trackingTight,
                       ),
                     ),
                   ],
@@ -106,22 +107,22 @@ class _CanvasMinimapState extends ConsumerState<CanvasMinimap> {
                     Tooltip(
                       message: 'Fit All to View (F)',
                       child: InkWell(
-                        borderRadius: BorderRadius.circular(6),
+                        borderRadius: WorkbenchRadii.chip,
                         onTap: () => controller.zoomToFitAll(widget.screenSize),
                         child: const Padding(
-                          padding: EdgeInsets.all(4),
-                          child: Icon(Icons.fit_screen_rounded, size: 15),
+                          padding: EdgeInsets.all(AppSpacing.xxs),
+                          child: Icon(Icons.fit_screen_rounded, size: WorkbenchIcons.m),
                         ),
                       ),
                     ),
                     Tooltip(
                       message: 'Collapse',
                       child: InkWell(
-                        borderRadius: BorderRadius.circular(6),
+                        borderRadius: WorkbenchRadii.chip,
                         onTap: () => setState(() => _isExpanded = false),
                         child: const Padding(
-                          padding: EdgeInsets.all(4),
-                          child: Icon(Icons.close_rounded, size: 15),
+                          padding: EdgeInsets.all(AppSpacing.xxs),
+                          child: Icon(Icons.close_rounded, size: WorkbenchIcons.m),
                         ),
                       ),
                     ),
@@ -130,7 +131,7 @@ class _CanvasMinimapState extends ConsumerState<CanvasMinimap> {
               ],
             ),
           ),
-          const Divider(height: 1, color: Color(0x1F808080)),
+          const Divider(height: 1, color: WorkbenchColors.divider),
 
           // Minimap View Canvas
           Expanded(
@@ -229,7 +230,7 @@ class _MinimapPainter extends CustomPainter {
 
     // Background fill
     final Paint bgPaint = Paint()
-      ..color = isDark ? const Color(0xFF090A0D) : const Color(0xFFF0F2F5);
+      ..color = isDark ? WorkbenchColors.minimapCanvasDark : WorkbenchColors.minimapCanvasLight;
     canvas.drawRect(Offset.zero & size, bgPaint);
 
     Offset worldToMap(Offset worldPoint) {
@@ -254,7 +255,7 @@ class _MinimapPainter extends CustomPainter {
       final Paint shapePaint = Paint()
         ..color = isSelected
             ? accentColor
-            : (isDark ? const Color(0xFF5A6273) : const Color(0xFF8B93A7))
+            : (isDark ? WorkbenchColors.minimapShapeDark : WorkbenchColors.minimapShapeLight)
         ..style = PaintingStyle.fill;
 
       // Draw minimum 2x2 px dot so even small shapes remain visible

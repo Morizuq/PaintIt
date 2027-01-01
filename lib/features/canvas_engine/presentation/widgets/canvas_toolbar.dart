@@ -16,6 +16,7 @@ import 'package:paintit/features/canvas_engine/presentation/widgets/image_upload
 import 'package:paintit/features/canvas_engine/presentation/widgets/import_shape_dialog.dart';
 import 'package:paintit/features/canvas_engine/presentation/widgets/keyboard_shortcuts_dialog.dart';
 import 'package:paintit/shared/design_system/widgets/paint_it_logo.dart';
+import 'package:paintit/shared/design_system/tokens/app_workbench.dart';
 
 /// Floating workbench toolbar with tool selection, undo/redo, and canvas actions.
 class CanvasToolbar extends ConsumerWidget {
@@ -36,25 +37,13 @@ class CanvasToolbar extends ConsumerWidget {
     final canvasController = ref.read(canvasControllerProvider.notifier);
     final toolController = ref.read(toolControllerProvider.notifier);
 
-    const accentColor = Color(0xFFB9FF66);
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final bool isHorizontal = orientation == Axis.horizontal;
 
-    Widget gap([double size = 4]) {
+    Widget gap([double size = AppSpacing.xxs]) {
       return SizedBox(
         width: isHorizontal ? size : 0,
         height: isHorizontal ? 0 : size,
-      );
-    }
-
-    Widget divider() {
-      return Container(
-        height: isHorizontal ? 24 : 1,
-        width: isHorizontal ? 1 : 24,
-        margin: isHorizontal
-            ? const EdgeInsets.symmetric(horizontal: 6)
-            : const EdgeInsets.symmetric(vertical: 6),
-        color: isDark ? const Color(0xFF282C35) : const Color(0xFFE2E4E8),
       );
     }
 
@@ -62,18 +51,11 @@ class CanvasToolbar extends ConsumerWidget {
       // PaintIt Brand mark
       Padding(
         padding: isHorizontal
-            ? const EdgeInsets.symmetric(horizontal: 4)
-            : const EdgeInsets.symmetric(vertical: 4),
+            ? const EdgeInsets.symmetric(horizontal: AppSpacing.xxs)
+            : const EdgeInsets.symmetric(vertical: AppSpacing.xxs),
         child: const PaintItLogo(width: 22, height: 22, showBackground: false),
       ),
-      Container(
-        height: isHorizontal ? 18 : 1,
-        width: isHorizontal ? 1 : 18,
-        margin: isHorizontal
-            ? const EdgeInsets.symmetric(horizontal: 6)
-            : const EdgeInsets.symmetric(vertical: 6),
-        color: isDark ? Colors.white12 : Colors.black12,
-      ),
+      gap(AppSpacing.s),
 
       // Tool: Select
       _ToolButton(
@@ -81,7 +63,6 @@ class CanvasToolbar extends ConsumerWidget {
         tooltip: 'Select (V)',
         isActive: activeTool is SelectTool,
         onPressed: () => toolController.setTool(SelectTool()),
-        accentColor: accentColor,
       ),
       gap(),
 
@@ -91,8 +72,7 @@ class CanvasToolbar extends ConsumerWidget {
           tooltip: 'Vector Edit Mode (Esc or click to exit)',
           isActive: true,
           onPressed: () => toolController.setTool(SelectTool()),
-          accentColor: accentColor,
-        ),
+          ),
         gap(),
       ],
 
@@ -102,7 +82,6 @@ class CanvasToolbar extends ConsumerWidget {
         tooltip: 'Hand / Pan (H or Space)',
         isActive: activeTool is HandTool,
         onPressed: () => toolController.setTool(HandTool()),
-        accentColor: accentColor,
       ),
       gap(),
 
@@ -112,7 +91,6 @@ class CanvasToolbar extends ConsumerWidget {
         tooltip: 'Rectangle (R)',
         isActive: activeTool is RectangleTool,
         onPressed: () => toolController.setTool(RectangleTool()),
-        accentColor: accentColor,
       ),
       gap(),
 
@@ -122,7 +100,6 @@ class CanvasToolbar extends ConsumerWidget {
         tooltip: 'Circle (C)',
         isActive: activeTool is CircleTool,
         onPressed: () => toolController.setTool(CircleTool()),
-        accentColor: accentColor,
       ),
       gap(),
 
@@ -132,7 +109,6 @@ class CanvasToolbar extends ConsumerWidget {
         tooltip: 'Line (L)',
         isActive: activeTool is LineTool,
         onPressed: () => toolController.setTool(LineTool()),
-        accentColor: accentColor,
       ),
       gap(),
 
@@ -142,7 +118,6 @@ class CanvasToolbar extends ConsumerWidget {
         tooltip: 'Arc (A)',
         isActive: activeTool is ArcTool,
         onPressed: () => toolController.setTool(ArcTool()),
-        accentColor: accentColor,
       ),
       gap(),
 
@@ -152,53 +127,66 @@ class CanvasToolbar extends ConsumerWidget {
         tooltip: 'Polygon / Pen (P)',
         isActive: activeTool is PolygonTool,
         onPressed: () => toolController.setTool(PolygonTool()),
-        accentColor: accentColor,
       ),
 
-      divider(),
+      gap(AppSpacing.s),
 
       // Undo
       IconButton(
-        icon: const Icon(Icons.undo_rounded, size: 20),
-        tooltip: 'Undo',
+        icon: const Icon(Icons.undo_rounded, size: WorkbenchIcons.xl),
+        tooltip: 'Undo (⌘Z)',
         onPressed: canUndo ? canvasController.undo : null,
       ),
 
       // Redo
       IconButton(
-        icon: const Icon(Icons.redo_rounded, size: 20),
-        tooltip: 'Redo',
+        icon: const Icon(Icons.redo_rounded, size: WorkbenchIcons.xl),
+        tooltip: 'Redo (⇧⌘Z)',
         onPressed: canRedo ? canvasController.redo : null,
       ),
 
-      divider(),
+      gap(AppSpacing.s),
 
       // Import Complex Shape / SVG
       IconButton(
-        icon: const Icon(Icons.auto_awesome_rounded, size: 20),
+        icon: const Icon(Icons.auto_awesome_rounded, size: WorkbenchIcons.xl),
         tooltip: 'Import Complex Shape / SVG',
         onPressed: () => ImportShapeDialog.show(context),
       ),
 
       // Raster Image to CustomPainter / Lightbox
       IconButton(
-        icon: const Icon(Icons.image_search_rounded, size: 20),
+        icon: const Icon(Icons.image_search_rounded, size: WorkbenchIcons.xl),
         tooltip: 'Raster Image to CustomPainter / Lightbox',
         onPressed: () => ImageUploadModal.show(context),
       ),
 
-      // Export Studio (SVG, PNG, Flutter Code)
-      IconButton(
-        icon: const Icon(Icons.ios_share_rounded, size: 20),
-        tooltip: 'Export Studio (SVG, PNG, Flutter Code)',
-        onPressed: () => CodegenModal.show(context),
+      // Export Studio (SVG, PNG, Flutter Code): the one solid accent in the chrome
+      Tooltip(
+        message: 'Export Studio (SVG, PNG, Flutter Code)',
+        child: Material(
+          color: WorkbenchColors.accent,
+          borderRadius: WorkbenchRadii.field,
+          child: InkWell(
+            borderRadius: WorkbenchRadii.field,
+            onTap: () => CodegenModal.show(context),
+            child: const Padding(
+              padding: EdgeInsets.all(WorkbenchGaps.tight),
+              child: Icon(
+                Icons.ios_share_rounded,
+                size: WorkbenchIcons.xl,
+                color: Colors.black,
+              ),
+            ),
+          ),
+        ),
       ),
 
-      divider(),
+      gap(AppSpacing.s),
 
       // Keyboard Shortcuts Reference (Cmd/Ctrl + /)
       IconButton(
-        icon: const Icon(Icons.keyboard, size: 20),
+        icon: const Icon(Icons.keyboard, size: WorkbenchIcons.xl),
         tooltip: 'Keyboard Shortcuts Reference (Cmd/Ctrl + /)',
         onPressed: () => KeyboardShortcutsDialog.show(context),
       ),
@@ -206,18 +194,18 @@ class CanvasToolbar extends ConsumerWidget {
 
     return Container(
       padding: isHorizontal
-          ? const EdgeInsets.symmetric(horizontal: 10, vertical: 6)
-          : const EdgeInsets.symmetric(horizontal: 6, vertical: 10),
+          ? const EdgeInsets.symmetric(horizontal: WorkbenchGaps.cozy, vertical: WorkbenchGaps.tight)
+          : const EdgeInsets.symmetric(horizontal: WorkbenchGaps.tight, vertical: 10),
       decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF171920) : Colors.white,
-        borderRadius: BorderRadius.circular(16),
+        color: isDark ? WorkbenchColors.panelDark : Colors.white,
+        borderRadius: WorkbenchRadii.panel,
         border: Border.all(
-          color: isDark ? const Color(0xFF282C35) : const Color(0xFFE2E4E8),
-          width: 1,
+          color: isDark ? WorkbenchColors.hairlineDark : WorkbenchColors.hairlineLight,
+          width: WorkbenchBorders.thin,
         ),
         boxShadow: const [
           BoxShadow(
-            color: Color(0x33000000),
+            color: WorkbenchColors.shadow,
             blurRadius: 16,
             offset: Offset(0, 6),
           ),
@@ -235,52 +223,44 @@ class _ToolButton extends StatelessWidget {
   final String tooltip;
   final bool isActive;
   final VoidCallback onPressed;
-  final Color accentColor;
 
   const _ToolButton({
     required this.icon,
     required this.tooltip,
     required this.isActive,
     required this.onPressed,
-    required this.accentColor,
   });
 
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    // Single neutral selected state: filled surface plus full-strength icon.
+    // Lime stays reserved for the selection on the canvas.
     return Tooltip(
       message: tooltip,
       child: Material(
         color: isActive
-            ? (isDark
-                  ? accentColor.withValues(alpha: 0.18)
-                  : accentColor.withValues(alpha: 0.12))
+            ? WorkbenchColors.selectedNeutral
             : Colors.transparent,
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: WorkbenchRadii.field,
         child: InkWell(
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: WorkbenchRadii.field,
           onTap: onPressed,
           child: Container(
-            padding: const EdgeInsets.all(8),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(
-                color: isActive
-                    ? (isDark
-                          ? accentColor.withValues(alpha: 0.6)
-                          : accentColor.withValues(alpha: 0.45))
-                    : Colors.transparent,
-                width: 1,
-              ),
+            constraints: const BoxConstraints(
+              minWidth: WorkbenchMetrics.rowCompact,
+              minHeight: WorkbenchMetrics.rowCompact,
             ),
+            padding: const EdgeInsets.all(WorkbenchGaps.tight),
+            alignment: Alignment.center,
             child: Icon(
               icon,
-              size: 20,
+              size: WorkbenchIcons.xl,
               color: isActive
-                  ? accentColor
+                  ? Theme.of(context).colorScheme.onSurface
                   : (isDark
-                        ? const Color(0xFFA0A5B5)
-                        : const Color(0xFF475569)),
+                        ? WorkbenchColors.iconMutedDark
+                        : WorkbenchColors.iconMutedLight),
             ),
           ),
         ),

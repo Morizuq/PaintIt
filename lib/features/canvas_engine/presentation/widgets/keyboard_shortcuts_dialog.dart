@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:paintit/shared/design_system/tokens/app_workbench.dart';
 
 /// Modal dialog providing users with a comprehensive, categorized reference
 /// of all keyboard shortcuts and gestures in PaintIt.
@@ -17,25 +18,24 @@ class KeyboardShortcutsDialog extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    const accentColor = Color(0xFFB9FF66);
 
     return Dialog(
       backgroundColor: Colors.transparent,
       elevation: 0,
-      insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
+      insetPadding: const EdgeInsets.symmetric(horizontal: AppSpacing.l, vertical: 32),
       child: Container(
-        width: 620,
-        constraints: const BoxConstraints(maxHeight: 680),
+        width: WorkbenchMetrics.dialogWidth,
+        constraints: BoxConstraints(maxHeight: WorkbenchMetrics.dialogMaxHeight),
         decoration: BoxDecoration(
-          color: isDark ? const Color(0xFF14171E) : Colors.white,
-          borderRadius: BorderRadius.circular(20),
+          color: isDark ? WorkbenchColors.dialogDark : Colors.white,
+          borderRadius: WorkbenchRadii.sheet,
           border: Border.all(
-            color: isDark ? const Color(0xFF282C35) : const Color(0xFFE2E4E8),
-            width: 1,
+            color: isDark ? WorkbenchColors.hairlineDark : WorkbenchColors.hairlineLight,
+            width: WorkbenchBorders.thin,
           ),
           boxShadow: const [
             BoxShadow(
-              color: Color(0x66000000),
+              color: WorkbenchColors.shadowDeep,
               blurRadius: 32,
               offset: Offset(0, 12),
             ),
@@ -51,18 +51,17 @@ class KeyboardShortcutsDialog extends StatelessWidget {
               child: Row(
                 children: [
                   Container(
-                    padding: const EdgeInsets.all(8),
-                    decoration: BoxDecoration(
-                      color: accentColor.withValues(alpha: 0.15),
-                      borderRadius: BorderRadius.circular(10),
+                    padding: const EdgeInsets.all(AppSpacing.xs),
+                    decoration: const BoxDecoration(
+                      color: WorkbenchColors.selectedNeutral,
+                      borderRadius: WorkbenchRadii.control,
                     ),
                     child: const Icon(
                       Icons.keyboard,
-                      size: 20,
-                      color: accentColor,
+                      size: WorkbenchIcons.xl,
                     ),
                   ),
-                  const SizedBox(width: 12),
+                  AppSpacing.hS,
                   const Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -70,33 +69,33 @@ class KeyboardShortcutsDialog extends StatelessWidget {
                         Text(
                           'Keyboard Shortcuts & Controls',
                           style: TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w700,
-                            letterSpacing: -0.3,
+                            fontSize: WorkbenchType.display,
+                            fontWeight: AppFontWeight.bold,
+                            letterSpacing: WorkbenchType.trackingDisplay,
                           ),
                         ),
-                        SizedBox(height: 2),
+                        WorkbenchGaps.vHair,
                         Text(
                           'Master PaintIt canvas workflows with quick keys',
-                          style: TextStyle(fontSize: 12, color: Colors.grey),
+                          style: TextStyle(fontSize: WorkbenchType.body, color: WorkbenchColors.muted),
                         ),
                       ],
                     ),
                   ),
                   IconButton(
-                    icon: const Icon(Icons.close_rounded, size: 20),
+                    icon: const Icon(Icons.close_rounded, size: WorkbenchIcons.xl),
                     tooltip: 'Close (Esc)',
                     onPressed: () => Navigator.of(context).pop(),
                   ),
                 ],
               ),
             ),
-            const Divider(height: 1, color: Color(0x1F808080)),
+            const Divider(height: 1, color: WorkbenchColors.divider),
 
             // Content Categories
             Expanded(
               child: SingleChildScrollView(
-                padding: const EdgeInsets.all(24),
+                padding: const EdgeInsets.all(AppSpacing.l),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -228,30 +227,30 @@ class KeyboardShortcutsDialog extends StatelessWidget {
             ),
 
             // Footer note
-            const Divider(height: 1, color: Color(0x1F808080)),
+            const Divider(height: 1, color: WorkbenchColors.divider),
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
+              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.l, vertical: 14),
               child: Row(
                 children: [
                   const Icon(
                     Icons.info_outline_rounded,
-                    size: 16,
-                    color: Colors.grey,
+                    size: WorkbenchIcons.m,
+                    color: WorkbenchColors.muted,
                   ),
-                  const SizedBox(width: 8),
+                  AppSpacing.hXS,
                   const Expanded(
                     child: Text(
                       'On Windows & Linux, use Ctrl instead of ⌘ (Command).',
-                      style: TextStyle(fontSize: 12, color: Colors.grey),
+                      style: TextStyle(fontSize: WorkbenchType.body, color: WorkbenchColors.muted),
                     ),
                   ),
                   TextButton(
                     onPressed: () => Navigator.of(context).pop(),
                     style: TextButton.styleFrom(
-                      foregroundColor: accentColor,
+                      foregroundColor: Theme.of(context).colorScheme.onSurface,
                       padding: const EdgeInsets.symmetric(
-                        horizontal: 16,
-                        vertical: 8,
+                        horizontal: AppSpacing.m,
+                        vertical: AppSpacing.xs,
                       ),
                     ),
                     child: const Text('Got It'),
@@ -275,36 +274,36 @@ class KeyboardShortcutsDialog extends StatelessWidget {
 
     return Container(
       decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF1B1E27) : const Color(0xFFF7F8FA),
-        borderRadius: BorderRadius.circular(14),
+        color: isDark ? WorkbenchColors.shortcutRowDark : WorkbenchColors.shortcutRowLight,
+        borderRadius: WorkbenchRadii.overlay,
         border: Border.all(
-          color: isDark ? const Color(0xFF282C35) : const Color(0xFFE2E4E8),
+          color: isDark ? WorkbenchColors.hairlineDark : WorkbenchColors.hairlineLight,
         ),
       ),
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(AppSpacing.m),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              Icon(icon, size: 16, color: Colors.grey),
-              const SizedBox(width: 8),
+              Icon(icon, size: WorkbenchIcons.m, color: WorkbenchColors.muted),
+              AppSpacing.hXS,
               Text(
                 title,
                 style: const TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: -0.2,
+                  fontSize: WorkbenchType.subtitle,
+                  fontWeight: AppFontWeight.bold,
+                  letterSpacing: WorkbenchType.trackingTight,
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 12),
+          AppSpacing.vS,
           ListView.separated(
             shrinkWrap: true,
             physics: const NeverScrollableScrollPhysics(),
             itemCount: shortcuts.length,
-            separatorBuilder: (context, index) => const SizedBox(height: 8),
+            separatorBuilder: (context, index) => AppSpacing.vXS,
             itemBuilder: (context, index) {
               final item = shortcuts[index];
               return Row(
@@ -316,8 +315,8 @@ class KeyboardShortcutsDialog extends StatelessWidget {
                         Text(
                           item.action,
                           style: const TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w500,
+                            fontSize: WorkbenchType.body,
+                            fontWeight: AppFontWeight.medium,
                           ),
                         ),
                         if (item.description != null) ...[
@@ -325,25 +324,25 @@ class KeyboardShortcutsDialog extends StatelessWidget {
                           Text(
                             item.description!,
                             style: const TextStyle(
-                              fontSize: 11,
-                              color: Colors.grey,
+                              fontSize: WorkbenchType.caption,
+                              color: WorkbenchColors.muted,
                             ),
                           ),
                         ],
                       ],
                     ),
                   ),
-                  const SizedBox(width: 12),
+                  AppSpacing.hS,
                   Row(
                     mainAxisSize: MainAxisSize.min,
                     children: item.keys.map((k) {
                       final bool isSeparator = k == 'or';
                       if (isSeparator) {
                         return const Padding(
-                          padding: EdgeInsets.symmetric(horizontal: 4),
+                          padding: EdgeInsets.symmetric(horizontal: AppSpacing.xxs),
                           child: Text(
                             'or',
-                            style: TextStyle(fontSize: 11, color: Colors.grey),
+                            style: TextStyle(fontSize: WorkbenchType.caption, color: WorkbenchColors.muted),
                           ),
                         );
                       }
@@ -355,13 +354,13 @@ class KeyboardShortcutsDialog extends StatelessWidget {
                         ),
                         decoration: BoxDecoration(
                           color: isDark
-                              ? const Color(0xFF252936)
+                              ? WorkbenchColors.shortcutKeyDark
                               : Colors.white,
-                          borderRadius: BorderRadius.circular(6),
+                          borderRadius: WorkbenchRadii.chip,
                           border: Border.all(
                             color: isDark
-                                ? const Color(0xFF383D4D)
-                                : const Color(0xFFD2D5DC),
+                                ? WorkbenchColors.keyCapDark
+                                : WorkbenchColors.keyCapLight,
                           ),
                           boxShadow: [
                             BoxShadow(
@@ -374,9 +373,9 @@ class KeyboardShortcutsDialog extends StatelessWidget {
                         child: Text(
                           k,
                           style: const TextStyle(
-                            fontSize: 11,
-                            fontFamily: 'monospace',
-                            fontWeight: FontWeight.w600,
+                            fontSize: WorkbenchType.caption,
+                            fontFamily: WorkbenchType.mono,
+                            fontWeight: AppFontWeight.semiBold,
                           ),
                         ),
                       );

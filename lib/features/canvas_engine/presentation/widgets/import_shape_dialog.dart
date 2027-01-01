@@ -15,6 +15,7 @@ import 'package:paintit/features/canvas_engine/domain/models/paint_config.dart';
 import 'package:paintit/features/canvas_engine/domain/models/path_subpath_engine.dart';
 import 'package:paintit/features/canvas_engine/domain/models/primitives/path_object.dart';
 import 'package:paintit/shared/design_system/widgets/universal_color_picker.dart';
+import 'package:paintit/shared/design_system/tokens/app_workbench.dart';
 
 /// Modal dialog allowing users to import complex vector shapes via presets or raw SVG path data.
 class ImportShapeDialog extends ConsumerStatefulWidget {
@@ -449,7 +450,6 @@ class _ImportShapeDialogState extends ConsumerState<ImportShapeDialog>
                         children: [
                           Icon(
                             Icons.auto_awesome_rounded,
-                            color: Color(0xFFB9FF66),
                             size: 22,
                           ),
                           SizedBox(width: 10),
@@ -485,8 +485,8 @@ class _ImportShapeDialogState extends ConsumerState<ImportShapeDialog>
                     controller: _tabController,
                     dividerColor: Colors.transparent,
                     dividerHeight: 0,
-                    indicatorColor: const Color(0xFFB9FF66),
-                    labelColor: const Color(0xFFB9FF66),
+                    indicatorColor: Theme.of(context).colorScheme.onSurface,
+                    labelColor: Theme.of(context).colorScheme.onSurface,
                     unselectedLabelColor: Colors.grey,
                     tabs: const [
                       Tab(
@@ -517,8 +517,8 @@ class _ImportShapeDialogState extends ConsumerState<ImportShapeDialog>
                     controller: _tabController,
                     dividerColor: Colors.transparent,
                     dividerHeight: 0,
-                    indicatorColor: const Color(0xFFB9FF66),
-                    labelColor: const Color(0xFFB9FF66),
+                    indicatorColor: Theme.of(context).colorScheme.onSurface,
+                    labelColor: Theme.of(context).colorScheme.onSurface,
                     unselectedLabelColor: Colors.grey,
                     tabs: const [
                       Tab(
@@ -638,7 +638,7 @@ class _ImportShapeDialogState extends ConsumerState<ImportShapeDialog>
                                 child: CircularProgressIndicator(
                                   strokeWidth: 2,
                                   valueColor:
-                                      AlwaysStoppedAnimation<Color>(Color(0xFF0B0C0F)),
+                                      AlwaysStoppedAnimation<Color>(WorkbenchColors.canvasBackground),
                                 ),
                               )
                             : const Icon(Icons.add_rounded, size: 18),
@@ -671,7 +671,7 @@ class _ImportShapeDialogState extends ConsumerState<ImportShapeDialog>
                           height: 38,
                           child: CircularProgressIndicator(
                             strokeWidth: 3,
-                            valueColor: AlwaysStoppedAnimation(Color(0xFFB9FF66)),
+                            valueColor: AlwaysStoppedAnimation(WorkbenchColors.accent),
                           ),
                         ),
                         const SizedBox(height: 16),
@@ -722,11 +722,11 @@ class _ImportShapeDialogState extends ConsumerState<ImportShapeDialog>
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
             decoration: BoxDecoration(
               color: isSelected
-                  ? const Color(0xFFB9FF66).withValues(alpha: 0.12)
+                  ? WorkbenchColors.selectedNeutral
                   : Colors.transparent,
               borderRadius: BorderRadius.circular(10),
               border: Border.all(
-                color: isSelected ? const Color(0xFFB9FF66) : borderColor,
+                color: borderColor,
               ),
             ),
             child: Row(
@@ -734,7 +734,9 @@ class _ImportShapeDialogState extends ConsumerState<ImportShapeDialog>
                 Icon(
                   preset.icon,
                   size: 22,
-                  color: isSelected ? const Color(0xFFB9FF66) : Colors.grey,
+                  color: isSelected
+                      ? (isDark ? Colors.white : Colors.black87)
+                      : Colors.grey,
                 ),
                 const SizedBox(width: 12),
                 Expanded(
@@ -789,7 +791,7 @@ class _ImportShapeDialogState extends ConsumerState<ImportShapeDialog>
                       height: 12,
                       child: CircularProgressIndicator(
                         strokeWidth: 1.5,
-                        valueColor: AlwaysStoppedAnimation(Color(0xFFB9FF66)),
+                        valueColor: AlwaysStoppedAnimation(WorkbenchColors.accent),
                       ),
                     )
                   : const Icon(Icons.file_upload_outlined, size: 14),
@@ -922,7 +924,7 @@ class _ImportShapeDialogState extends ConsumerState<ImportShapeDialog>
                               child: CircularProgressIndicator(
                                 strokeWidth: 1.5,
                                 valueColor:
-                                    AlwaysStoppedAnimation(Color(0xFFB9FF66)),
+                                    AlwaysStoppedAnimation(WorkbenchColors.accent),
                               ),
                             ),
                           ),
@@ -1071,7 +1073,7 @@ class _ImportShapeDialogState extends ConsumerState<ImportShapeDialog>
                                 child: CircularProgressIndicator(
                                   strokeWidth: 2,
                                   valueColor:
-                                      AlwaysStoppedAnimation(Color(0xFFB9FF66)),
+                                      AlwaysStoppedAnimation(WorkbenchColors.accent),
                                 ),
                               ),
                               SizedBox(height: 8),

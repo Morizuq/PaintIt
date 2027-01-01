@@ -10,6 +10,7 @@ import 'package:paintit/features/canvas_engine/domain/models/canvas_scene.dart';
 import 'package:paintit/features/canvas_engine/presentation/widgets/export_tabs/png_export_view.dart';
 import 'package:paintit/features/canvas_engine/presentation/widgets/export_tabs/svg_export_view.dart';
 import 'package:paintit/features/canvas_engine/presentation/widgets/code_preview_viewport.dart';
+import 'package:paintit/shared/design_system/tokens/app_workbench.dart';
 
 /// Target export categories supported in the PaintIt Studio.
 enum ExportTargetCategory { flutterCode, svgVector, pngRaster }
@@ -178,7 +179,9 @@ class _CodegenModalState extends ConsumerState<CodegenModal> {
               icon,
               size: 14,
               color: active
-                  ? accent
+                  ? (isDark
+                        ? const Color(0xFFC9D1D9)
+                        : const Color(0xFF24292F))
                   : (isDark ? Colors.white60 : Colors.black54),
             ),
             const SizedBox(width: 6),
@@ -612,7 +615,6 @@ class _CodegenModalState extends ConsumerState<CodegenModal> {
                                   const Icon(
                                     Icons.folder_rounded,
                                     size: 14,
-                                    color: Color(0xFFB9FF66),
                                   ),
                                   const SizedBox(width: 6),
                                   Text(
@@ -918,25 +920,17 @@ class _CodegenModalState extends ConsumerState<CodegenModal> {
                                             ? Icons.folder_open_rounded
                                             : Icons.folder_outlined),
                                   size: 14,
-                                  color: allSelected
-                                      ? const Color(0xFF0B0C0F)
-                                      : const Color(0xFFB9FF66),
                                 ),
                                 label: Text(
                                   '$gName (${members.length})',
-                                  style: TextStyle(
+                                  style: const TextStyle(
                                     fontSize: 11,
                                     fontWeight: FontWeight.w600,
-                                    color: allSelected
-                                        ? const Color(0xFF0B0C0F)
-                                        : null,
                                   ),
                                 ),
                                 backgroundColor: allSelected
-                                    ? const Color(0xFFB9FF66)
-                                    : const Color(
-                                        0xFFB9FF66,
-                                      ).withValues(alpha: 0.12),
+                                    ? WorkbenchColors.selectedNeutral
+                                    : Colors.transparent,
                                 onPressed: () {
                                   setState(() {
                                     final updated = Set<String>.from(
